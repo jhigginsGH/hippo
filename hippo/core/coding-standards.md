@@ -8,7 +8,7 @@ author_model: human
 author_tool: Claude Code
 basis: stated
 confidence: 9
-confidence_reason: blank until the README's setup and interview prompts fill it in
+confidence_reason: blank until the README's interview prompt fills it in
 status: active
 scope: global
 ---

@@ -121,7 +121,7 @@ For skills that are MINE:
 3. Make only the approved edits, then show me the diff.
 4. If the file is in a git repository, tell me it has uncommitted changes. Do not commit there unless I ask.
 
-For skills that are UPSTREAM, leave the files alone. Write the step as a rule in hippo/core/my-rules.md instead, such as "When using the <name> skill, search Hippo before asking me a question." That file loads into every session, so keep it to the few rules that matter. Replace its "Nothing here yet" paragraph when you add the first.
+For skills that are UPSTREAM, leave the files alone. Write the step as a rule in hippo/core/my-rules.md instead, such as "When using the <name> skill, search Hippo before asking me a question." That file loads into every session, so keep it to the few rules that matter. Replace its "Nothing here yet" paragraph when you add the first. In its frontmatter, set `updated` to today. If the file was blank, also set `author_model` to your exact model ID, `basis: observed`, `confidence: 6`, and `confidence_reason` to "drawn from reading my installed skills"; if it already held rules of mine, keep its other values. Show me the file before you save it.
 
 STEP 7: FIT HIPPO TO MY OTHER INSTRUCTIONS
 
@@ -131,23 +131,13 @@ Read the config folder's CLAUDE.md, and everything it imports, outside the block
 - Another place I keep memories or notes. Suggest which of the two is used for what.
 - Preferences or coding standards written there. Leave them: Prompt 2 covers moving them.
 
-STEP 8: DESCRIBE MY WORKFLOW
-
-Rewrite hippo/core/workflow.md for me. Ask me first, all at once, only what you still need to know: how I usually take a piece of work from idea to finished, and any rules I have for branches, commits and reviews. Keep it under about 40 lines:
-
-- The "Where knowledge goes" section, kept as it is unless I want it changed.
-- "My skills and Hippo": which of my skills I use for which kind of work, and when each uses Hippo. If I have none, when to use Hippo in the work I do without them.
-- "How I work": what I told you. Leave it out if I have nothing to add.
-
-In the frontmatter of each core file you change, set `updated` to today, `author_model` to your exact model ID, and `confidence_reason` to what it rests on. If it rests on my own words, add them to a `quotes` list, as JSON, and keep `confidence: 9`. If not, because you wrote it from reading my skills, set `basis: observed` and `confidence: 6`. Show me the files before you save them. Leave hippo/core/index.md alone: it belongs to Hippo and updates replace it.
-
-STEP 9: CHECK AND SAVE
+STEP 8: CHECK AND SAVE
 
 1. Run `hippo lint` and `hippo confidence --all`, using the command bootstrap set up, and fix every error.
-2. Run `hippo search workflow` and confirm it finds my workflow.
-3. Show me `git status` and the diff. When I approve, commit it with the message "chore: set up Hippo", following any commit rules in my CLAUDE.md, merge it into `main` if those rules put it on a branch, and run `hippo sync`.
+2. Run `hippo search workflow` and confirm it finds hippo/core/workflow.md.
+3. If nothing in the vault changed, say so and go on. Otherwise show me `git status` and the diff. When I approve, commit it with the message "chore: set up Hippo", following any commit rules in my CLAUDE.md, merge it into `main` if those rules put it on a branch, and run `hippo sync`.
 
-STEP 10: FINISH
+STEP 9: FINISH
 
 Tell me, briefly:
 
@@ -177,9 +167,9 @@ BEFORE YOU START
 
 1. Check that Hippo is running: your context should hold a line starting "Hippo CLI", which its session-start hook adds. If it does not, tell me to run Prompt 1 from README.md and start a new session, and stop.
 2. If `git status` shows uncommitted changes, show me and ask what to do. Then check out `main` and run `hippo sync`.
-3. Read hippo/core/index.md and the five files you may change: me.md, style.md, coding-standards.md, my-rules.md and workflow.md. A file whose whole text says "Nothing here yet" is blank. For the rest, ask only about gaps and what may have changed, and keep what still holds.
+3. Read hippo/core/index.md and the five files you may change: me.md, style.md, coding-standards.md, my-rules.md and workflow.md. A file or section that says only "Nothing here yet" is blank. For the rest, ask only about gaps and what may have changed, and keep what still holds.
 4. Read the CLAUDE.md in my Claude Code config folder (the CLAUDE_CONFIG_DIR environment variable if it is set, otherwise ~/.claude) and everything it imports. List the preferences you find there, and treat them as answers to confirm rather than ask again.
-5. Tell me what the files are for, that this takes about fifteen minutes, and that I can stop whenever I like.
+5. Tell me what the files are for, that this takes about twenty minutes, and that I can stop whenever I like.
 
 FILE 1: hippo/core/me.md, ABOUT ME
 
@@ -231,7 +221,13 @@ Anything that applies only sometimes belongs in another file. Keep any rules Pro
 
 FILE 5: hippo/core/workflow.md, WORKFLOW
 
-Only if Prompt 1 left this unfinished, or something I said changes it. Show me what you would change.
+You read this when a task depends on how I work. Keep it under about 40 lines. Before asking, read my skills and commands, other than Hippo's own, so you can ask about the ones I have. They are in the skills/ and commands/ folders of my Claude Code config folder, in installed plugins (listed in its plugins/installed_plugins.json), and in .claude/ in projects I tell you about.
+
+It has three sections:
+
+- "Where knowledge goes": keep it as it is, unless I want it changed.
+- "My skills and Hippo": ask which skills I use for which kind of work. Add when each uses Hippo, from the Hippo steps in the skills themselves and the rules about skills in my-rules.md. If I have no skills, ask what kinds of work I do, and say when Hippo would help in each.
+- "How I work": ask how I usually take a piece of work from idea to finished, and what rules I have for branches, commits and reviews. Leave this section out if I have nothing to add.
 
 OFFER: MY PROJECTS
 
@@ -239,7 +235,7 @@ Ask whether I want a project hub for any project I named. A project hub is a fil
 
 HOW TO WRITE EACH FILE
 
-- Keep the frontmatter, and set: `updated` to today; `author_model` to your exact model ID; `basis: stated`; `confidence: 9`; `confidence_reason` to "my own words in the setup interview, quoted"; and `quotes` to a JSON list of the sentences of mine it rests on. Keep earlier quotes that something still in the file rests on.
+- Keep the frontmatter, and set: `updated` to today; `author_model` to your exact model ID; `basis: stated`; `confidence: 9`; `confidence_reason` to "my own words in the setup interview, quoted"; and `quotes` to a JSON list of the sentences of mine it rests on. Keep earlier quotes that something still in the file rests on. If nothing in the file rests on my words, such as a workflow.md drawn only from reading my skills, set `basis: observed`, `confidence: 6` and a `confidence_reason` that says so, with no `quotes`.
 - Replace the "Nothing here yet" paragraph.
 - Write in the first person, as me: "I prefer…" in prose, plain instructions for rules.
 - One fact or rule per line, under short headings.
