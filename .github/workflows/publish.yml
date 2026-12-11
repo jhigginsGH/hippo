@@ -1,0 +1,52 @@
+name: publish
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency: publish
+
+jobs:
+  publish:
+    # Vaults made from the template have nothing to publish.
+    if: github.repository == 'jhigginsGH/hippo-template'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build hippo.zip
+        shell: python
+        run: |
+          import json
+          import re
+          import zipfile
+          from pathlib import Path
+
+          LIST_PATH = Path("config/hippo-files.json")
+          if not LIST_PATH.is_file():
+              print("Nothing has been released into this repository yet.")
+              raise SystemExit(0)
+          version_text = Path("VERSION").read_text(encoding="utf-8")
+          version = version_text.strip()
+          if re.fullmatch(r"\d+\.\d+\.\d+", version) is None:
+              raise SystemExit(f"VERSION does not hold a version: {version!r}")
+          list_text = LIST_PATH.read_text(encoding="utf-8")
+          file_list = json.loads(list_text)
+          with zipfile.ZipFile("hippo.zip", "w", zipfile.ZIP_DEFLATED) as package:
+              package.write(LIST_PATH)
+              for path_text in file_list["files"]:
+                  package.write(path_text)
+      - name: Publish the release, unless this version is out
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f hippo.zip ]; then exit 0; fi
+          version="$(cat VERSION)"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "v$version is already out."
+            exit 0
+          fi
+          gh release create "v$version" hippo.zip --target "$GITHUB_SHA" --title "Hippo $version" --notes-file RELEASE_NOTES.md

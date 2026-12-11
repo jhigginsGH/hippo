@@ -1,0 +1,296 @@
+# Hippo
+
+A personal knowledge vault for [Claude Code](https://code.claude.com). Hippo remembers your preferences, your decisions and what you have learned, so every session, in every project and on every machine, starts from what you already said.
+
+- **It captures as you work.** Correct Claude, or say "from now on…", and it saves that.
+- **You stay in charge.** What it captures waits in an inbox until you approve what becomes lasting knowledge.
+- **It is yours.** The vault is plain markdown in your own private git repository. Hippo sends nothing anywhere else.
+
+This repository is a template: you make your own private copy, which becomes your vault.
+
+## Requirements
+
+- Claude Code, on Linux, macOS or Windows
+- Git, with your name and email set
+- Python 3.9 or newer
+- A GitHub account
+
+## Install
+
+1. **Make your vault.** On this page, choose **Use this template → Create a new repository**. Name it, choose **Private**, and create it. It must be private, since it will hold personal knowledge.
+
+2. **Clone it** to wherever you want to keep it:
+
+   ```
+   git clone <your new repository's URL> hippo
+   cd hippo
+   ```
+
+   On Windows, keep it out of OneDrive, which corrupts git repositories.
+
+3. **Start Claude Code** in that folder and paste [Prompt 1](#prompt-1-set-up-hippo). It installs Hippo and fits it to the skills you use.
+
+4. **Start a new session** in the same folder and paste [Prompt 2](#prompt-2-fill-in-your-core). It interviews you, so Hippo knows you from the start.
+
+Both prompts show you each change and wait for your approval. Copy one with the button at the top right of its box.
+
+After that, work as usual. [MANUAL.md](MANUAL.md) explains day-to-day use. The one habit to form is running `/hippo-ingest` about once a week.
+
+## Prompt 1: Set up Hippo
+
+````text
+Set up Hippo, my personal knowledge vault, on this machine, and fit it to the way I work. This folder is the vault.
+
+Rules for the whole task:
+
+- Go through the steps in order. Finish one before starting the next.
+- Show me every change outside this folder before you make it, and wait for my approval.
+- Never overwrite or delete anything of mine without a backup.
+- Explain things plainly. I may not know how Claude Code's skills and hooks work.
+- If something fails and these steps do not cover it, stop and show me.
+
+STEP 1: UNDERSTAND HIPPO
+
+Read README.md, MANUAL.md, GLOSSARY.md and hippo/core/index.md in full. Tell me in a few sentences what Hippo will do in my sessions.
+
+STEP 2: CHECK THE VAULT
+
+Check each of these, and help me fix any that fails before going on:
+
+1. This folder is a git repository, with a branch named `main` checked out and no uncommitted changes.
+2. Its `origin` remote is my own repository, not jhigginsGH/hippo-template.
+3. That repository is private. Use `gh repo view --json visibility` if `gh` is installed; otherwise ask me to look at its page on GitHub. If it is public, stop until I have made it private: the vault will hold personal knowledge.
+4. `git config user.name` and `git config user.email` are set.
+5. `git push --dry-run` works without asking for a password, since Hippo pushes by itself.
+6. Python 3.9 or newer runs, as `python3` on Linux and macOS or `py -3` on Windows.
+
+STEP 3: INSTALL
+
+Find my Claude Code config folder: the CLAUDE_CONFIG_DIR environment variable if it is set, otherwise ~/.claude. Tell me what bootstrap.py will change there:
+
+- CLAUDE.md: a marked block that loads Hippo's rules and my coding standards into every session. If my CLAUDE.md imports a coding-standards.md that I keep in the config folder, the block leaves Hippo's copy out; Prompt 2 covers joining the two.
+- settings.json: two hooks (at session start and before compaction) and permission rules, so that running Hippo's commands and reading its files need no prompt, except updating Hippo, which always asks.
+- skills/: links to Hippo's skills.
+- hippo-run: a small script holding this machine's paths.
+
+It also adds a `hippo` command to ~/.local/bin, and on Windows adds that folder to my PATH. It backs up each config file before changing it, and `bootstrap.py --uninstall` undoes everything.
+
+Two things happen without asking me, so say so clearly: Hippo commits and pushes what it captures to my private vault, and it looks on GitHub once a day for a new version. The second can be turned off with `update_check` in config/settings.json.
+
+When I approve, run `python3 bootstrap.py`, or `py -3 bootstrap.py` on Windows. It ends with a check. If a line says NOT, fix the cause, with my approval, and run it again until none does. One exception: once you have added ~/.local/bin to PATH in my shell profile, the `command` line keeps saying NOT until I restart Claude Code from a new terminal, so go on without it.
+
+STEP 4: FIND MY SKILLS
+
+A skill is a folder holding a SKILL.md file; a command is a single markdown file. Look for mine in:
+
+- the config folder's skills/ and commands/ folders
+- .claude/skills/ and .claude/commands/ in any project I tell you about; ask me which
+- installed plugins, to read only: the ones plugins/installed_plugins.json in the config folder lists, at the paths it gives. The rest of plugins/ is a catalog of ones I have not installed.
+
+Leave out Hippo's own: `hippo` and everything starting with `hippo-`. Read each one in full, including files it points to, and work out which of these it is:
+
+- MINE: I wrote it or copied it in, so I can edit it.
+- UPSTREAM: something else maintains it and would overwrite my edits, such as a plugin, a package, a link into someone else's repository, or an installer that keeps a lock file. If you cannot tell, ask me.
+
+If I have no skills, say so and skip to step 7.
+
+STEP 5: PROPOSE A HIPPO STEP FOR EACH
+
+A Hippo step is a line or two, added to a skill, that makes it use my vault at the right moment. Decide what each skill is for, and whether it would work better knowing my preferences or past decisions, or whether it tends to bring out things worth remembering. Useful patterns:
+
+- PLANNING, INTERVIEWING, BRAINSTORMING. Before asking me questions: "Run `hippo search` on each question first. When a node answers it, offer that as the recommended answer, naming the node." When I answer: "Capture an answer that reveals a lasting preference, or a decision that reaches beyond this plan."
+- SPECS, TICKETS, DESIGN DOCS. Before writing: "Search Hippo for my conventions and past decisions on this subject, and treat them as constraints."
+- WRITING CODE, TESTS, REFACTORING. Before starting: "Search Hippo for my preferences on the language, libraries and patterns involved." My coding standards load by themselves, so do not repeat them.
+- CODE REVIEW. Alongside its other checks: "Check the change against my coding standards and any Hippo node on its subject." After: "When I make a review comment I have made before, capture it."
+- RESEARCH. Before: "Run `hippo search` and `hippo research-read <topic>`, and build on what exists." After: "Save research that holds beyond this project with `hippo research-new`."
+- DEBUGGING. Before: "Search Hippo for lessons about this tool or error." After: "Capture a root cause likely to come up in other projects, as a lesson."
+- RETROSPECTIVES. "Capture what holds beyond this project."
+- WRITING FOR PEOPLE (docs, PR descriptions, emails). Before: "Follow hippo/core/style.md in my vault."
+- COMMITS AND RELEASES. Usually nothing: Hippo commits its own captures.
+
+Write each step in the skill's own style and at the point in its steps where it applies. Adapt the wording above, and keep it short. Hippo's rules already load into every session, so add a step only where the skill needs the reminder at a particular moment. Suggest nothing for a skill that would not benefit.
+
+Show me one table, with a row for every skill you read: its name, what it does, whether it is MINE or UPSTREAM, the exact text to add and where, or "nothing" and why. Number the rows and ask which to apply.
+
+STEP 6: APPLY WHAT I APPROVED
+
+For skills that are MINE:
+
+1. Copy each file you will edit into a new folder named hippo-setup-<date> in the config folder's backups/ folder. Keep backups out of the skills folder, where they would load as skills.
+2. If the skill is a link, edit the file it leads to.
+3. Make only the approved edits, then show me the diff.
+4. If the file is in a git repository, tell me it has uncommitted changes. Do not commit there unless I ask.
+
+For skills that are UPSTREAM, leave the files alone. Write the step as a rule in hippo/core/my-rules.md instead, such as "When using the <name> skill, search Hippo before asking me a question." That file loads into every session, so keep it to the few rules that matter. Replace its "Nothing here yet" paragraph when you add the first.
+
+STEP 7: FIT HIPPO TO MY OTHER INSTRUCTIONS
+
+Read the config folder's CLAUDE.md, and everything it imports, outside the block marked hippo:begin. Show me anything there that Hippo would clash with, numbered, with the wording you suggest, and ask which to apply. Back up and edit only what I approve. If nothing clashes, say so. Look for:
+
+- Rules about commits, such as "never commit without asking". Hippo commits and pushes its own captures to the vault, so suggest an exception for the commits the `hippo` command makes by itself.
+- Another place I keep memories or notes. Suggest which of the two is used for what.
+- Preferences or coding standards written there. Leave them: Prompt 2 covers moving them.
+
+STEP 8: DESCRIBE MY WORKFLOW
+
+Rewrite hippo/core/workflow.md for me. Ask me first, all at once, only what you still need to know: how I usually take a piece of work from idea to finished, and any rules I have for branches, commits and reviews. Keep it under about 40 lines:
+
+- The "Where knowledge goes" section, kept as it is unless I want it changed.
+- "My skills and Hippo": which of my skills I use for which kind of work, and when each uses Hippo. If I have none, when to use Hippo in the work I do without them.
+- "How I work": what I told you. Leave it out if I have nothing to add.
+
+In the frontmatter of each core file you change, set `updated` to today, `author_model` to your exact model ID, and `confidence_reason` to what it rests on. If it rests on my own words, add them to a `quotes` list, as JSON, and keep `confidence: 9`. If not, because you wrote it from reading my skills, set `basis: observed` and `confidence: 6`. Show me the files before you save them. Leave hippo/core/index.md alone: it belongs to Hippo and updates replace it.
+
+STEP 9: CHECK AND SAVE
+
+1. Run `hippo lint` and `hippo confidence --all`, using the command bootstrap set up, and fix every error.
+2. Run `hippo search workflow` and confirm it finds my workflow.
+3. Show me `git status` and the diff. When I approve, commit it with the message "chore: set up Hippo", following any commit rules in my CLAUDE.md, merge it into `main` if those rules put it on a branch, and run `hippo sync`.
+
+STEP 10: FINISH
+
+Tell me, briefly:
+
+- what was installed, and which skills were changed
+- where the backups are, and that `python3 bootstrap.py --uninstall` (`py -3 bootstrap.py --uninstall` on Windows) removes Hippo but not the steps added to my skills
+- that the next session should start with a line saying "Hippo loaded"; if it does not, the Troubleshooting section of MANUAL.md helps. If my CLAUDE.md imports a coding-standards.md that I keep in the config folder, the line warns that Hippo's coding standards are not loading until Prompt 2 joins the two.
+- that the next thing to do is start a new session in this folder and paste Prompt 2 from README.md
+````
+
+## Prompt 2: Fill in your core
+
+````text
+Interview me to fill in the core of Hippo, my personal knowledge vault, which is this folder. The core is a few files in hippo/core/ that tell you who I am and how I like to work. I can paste this prompt again any time to update them.
+
+Rules for the whole interview:
+
+- Ask three to five short questions at a time, numbered, then wait. Use what I say to choose the next ones.
+- Make questions easy to answer: give examples or options, and say I can skip any.
+- Write down only what I tell you or clearly confirm. Never guess or fill gaps with common practice. A short file that is true beats a long one.
+- Keep my own words for anything I feel strongly about.
+- Keep out passwords, keys, and anything confidential to an employer or client. If I mention something like that, leave it out and say so.
+- Do not run `hippo capture` for my answers, though Hippo's rules say to capture preferences: they go straight into these files.
+- Ask about one file at a time. Show me the finished file, wait for my approval or changes, and save it before moving on.
+- If I say "stop", save what I have approved and go to the last step.
+
+BEFORE YOU START
+
+1. Check that Hippo is running: your context should hold a line starting "Hippo CLI", which its session-start hook adds. If it does not, tell me to run Prompt 1 from README.md and start a new session, and stop.
+2. If `git status` shows uncommitted changes, show me and ask what to do. Then check out `main` and run `hippo sync`.
+3. Read hippo/core/index.md and the five files you may change: me.md, style.md, coding-standards.md, my-rules.md and workflow.md. A file whose whole text says "Nothing here yet" is blank. For the rest, ask only about gaps and what may have changed, and keep what still holds.
+4. Read the CLAUDE.md in my Claude Code config folder (the CLAUDE_CONFIG_DIR environment variable if it is set, otherwise ~/.claude) and everything it imports. List the preferences you find there, and treat them as answers to confirm rather than ask again.
+5. Tell me what the files are for, that this takes about fifteen minutes, and that I can stop whenever I like.
+
+FILE 1: hippo/core/me.md, ABOUT ME
+
+You find this by search when a task needs it. Cover:
+
+- What I do: my role, my experience, and what I know well or am learning.
+- What I work on now: main projects, what each is for, and whether it is for work, study or myself.
+- My setup: operating system, editor, terminal and other tools I rely on.
+- How I like to work with you: how much you should decide alone, when to ask me, and whether I want to understand each step or just see the result.
+- How I like to be spoken to: short or thorough, formal or casual, how much explanation, and anything that annoys me.
+
+FILE 2: hippo/core/style.md, WRITING STYLE
+
+You read this before writing anything for people: docs, READMEs, commit messages, pull requests. Cover:
+
+- Spelling (American, British or other) and tone.
+- Length and structure: headings, bullets or paragraphs, and how much detail.
+- How I like commit messages and pull requests written.
+- Words, phrases or habits to avoid.
+
+Offer to look at something I wrote and like. Describe what you see in it, and let me confirm before it goes in.
+
+FILE 3: hippo/core/coding-standards.md, CODING STANDARDS
+
+This loads into every session, so keep it under about 80 lines. If I do not write code, skip it.
+
+First check that it loads: follow the imports in my CLAUDE.md, the lines starting with @, and the imports in those files. If none leads to this file, because a coding-standards.md of my own is imported instead, each session warns that Hippo's is not loading. Explain that, and recommend moving my standards into Hippo's file and replacing the text of mine with one line that imports it, `@` followed by the full path of hippo/core/coding-standards.md, so there is one copy. If I agree, do it after I approve the new file: back mine up, edit it, and run bootstrap.py again. If I would rather not, leave both files as they are, tell me the warning will stay, and go on to the next file.
+
+Cover:
+
+- The languages and frameworks I use most.
+- What matters most to me in code, such as readability, speed, brevity or safety.
+- Naming, comments and docstrings, function size, error handling and types.
+- Testing: when I want tests, and what kind.
+- Libraries and tools I always or never use.
+- Patterns I like or dislike. Two versions of a short piece of code, side by side, make this easy to answer.
+
+Offer to read one or two projects of mine. Show me the habits you see and let me pick which are standards: what I do is not always what I want. Write each standard as a clear instruction, with a short example where it helps.
+
+FILE 4: hippo/core/my-rules.md, MY RULES
+
+This also loads into every session, and wins over Hippo's own rules. Together with hippo/core/index.md it must stay under 150 lines, so aim for ten rules or fewer. Cover:
+
+- Things you must always or never do, in any project.
+- Things I have to tell you, or other assistants, again and again.
+- Anything in Hippo's own rules that I want done differently. Summarize those for me first.
+
+Anything that applies only sometimes belongs in another file. Keep any rules Prompt 1 put here.
+
+FILE 5: hippo/core/workflow.md, WORKFLOW
+
+Only if Prompt 1 left this unfinished, or something I said changes it. Show me what you would change.
+
+OFFER: MY PROJECTS
+
+Ask whether I want a project hub for any project I named. A project hub is a file in hippo/hubs/ that prints when a session starts in that project. For each one I choose, make it from templates/project.md, holding what its own docs do not say: what I want from it, and my preferences for it. Its `repo:` list holds the address in `git remote get-url origin`, without https:// or .git, and the project's folder name.
+
+HOW TO WRITE EACH FILE
+
+- Keep the frontmatter, and set: `updated` to today; `author_model` to your exact model ID; `basis: stated`; `confidence: 9`; `confidence_reason` to "my own words in the setup interview, quoted"; and `quotes` to a JSON list of the sentences of mine it rests on. Keep earlier quotes that something still in the file rests on.
+- Replace the "Nothing here yet" paragraph.
+- Write in the first person, as me: "I prefer…" in prose, plain instructions for rules.
+- One fact or rule per line, under short headings.
+- Leave hippo/core/index.md alone: it belongs to Hippo and updates replace it.
+
+LAST STEP: CHECK AND SAVE
+
+1. Run `hippo lint` and `hippo confidence --all`, and fix every error in the files you changed.
+2. Show me `git status` and a summary of what each file now holds. When I approve, commit it with the message "chore: fill in my core", following any commit rules in my CLAUDE.md, merge it into `main` if those rules put it on a branch, and run `hippo sync`.
+3. If my CLAUDE.md has preferences that are now in Hippo, offer to remove them there so each is kept once. Show me the change, back the file up, and edit it only if I agree.
+4. Tell me to start a new session to use it, that you will capture more as we work, and that running `/hippo-ingest` about once a week turns captures into lasting knowledge.
+````
+
+## What gets installed
+
+`bootstrap.py` connects your vault to Claude Code. It is safe to run again at any time, and it backs up each config file before changing it.
+
+| What | Where | Why |
+| --- | --- | --- |
+| A marked block | `~/.claude/CLAUDE.md` | Loads Hippo's rules and your coding standards into every session |
+| Two hooks and permission rules | `~/.claude/settings.json` | Start Hippo with each session, and run it without prompts |
+| Skill links | `~/.claude/skills/` | Give you `/hippo`, `/hippo-capture`, `/hippo-ingest`, `/hippo-link` and `/hippo-update` |
+| `hippo-run` | `~/.claude/` | Holds this machine's paths |
+| `hippo` command | `~/.local/bin/` | Runs Hippo from any terminal |
+
+To remove all of it, run `python3 bootstrap.py --uninstall` (`py -3 bootstrap.py --uninstall` on Windows). Your vault is not touched.
+
+## What is in the vault
+
+| Path | Holds |
+| --- | --- |
+| `hippo/core/` | What applies everywhere: Hippo's rules (`index.md`) and yours |
+| `hippo/nodes/` | One file for each thing Hippo knows |
+| `hippo/hubs/` | Hubs: topics and projects, which group the nodes |
+| `hippo/research/` | Saved research, with its sources |
+| `inbox/` | Captures waiting for `/hippo-ingest` |
+| `archive/` | Retired nodes, and what you turned down |
+| `bin/`, `claude/`, `config/`, `templates/`, `tests/`, `bootstrap.py` | Hippo itself |
+
+## Privacy
+
+Your vault goes only to your own repository, so keep it private. What Claude reads from the vault during a session goes to Anthropic, as everything in a session does. Once a day Hippo asks GitHub whether there is a new version, which sends nothing about you; set `update_check` to `false` in `config/settings.json` to stop that. Hippo refuses to save text that looks like a password or key, but keep secrets out yourself too.
+
+## Updates
+
+When a new version is out, the line that starts each session says so. Run `/hippo-update` to see what changed and install it. It replaces Hippo's own files and leaves your nodes alone. [The releases page](https://github.com/jhigginsGH/hippo-template/releases) lists every version.
+
+## Using it on another machine
+
+Clone your vault there and run `bootstrap.py`. [MANUAL.md](MANUAL.md#setting-up-another-machine) has the details.
+
+## License
+
+[MIT](LICENSE)
