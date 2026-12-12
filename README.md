@@ -58,7 +58,7 @@ STEP 2: CHECK THE VAULT
 Check each of these, and help me fix any that fails before going on:
 
 1. This folder is a git repository, with a branch named `main` checked out and no uncommitted changes.
-2. Its `origin` remote is my own repository, not jhigginsGH/hippo-template.
+2. Its `origin` remote is my own repository, not jhigginsGH/hippo.
 3. That repository is private. Use `gh repo view --json visibility` if `gh` is installed; otherwise ask me to look at its page on GitHub. If it is public, stop until I have made it private: the vault will hold personal knowledge.
 4. `git config user.name` and `git config user.email` are set.
 5. `git push --dry-run` works without asking for a password, since Hippo pushes by itself.
@@ -281,7 +281,7 @@ Your vault goes only to your own repository, so keep it private. What Claude rea
 
 ## Updates
 
-When a new version is out, the line that starts each session says so. Run `/hippo-update` to see what changed and install it. It replaces Hippo's own files and leaves your nodes alone. [The releases page](https://github.com/jhigginsGH/hippo-template/releases) lists every version.
+When a new version is out, the line that starts each session says so. Run `/hippo-update` to see what changed and install it. It replaces Hippo's own files and leaves your nodes alone. [The releases page](https://github.com/jhigginsGH/hippo/releases) lists every version.
 
 ## Using it on another machine
 

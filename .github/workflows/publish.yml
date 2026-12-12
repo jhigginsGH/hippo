@@ -12,7 +12,7 @@ concurrency: publish
 jobs:
   publish:
     # Vaults made from the template have nothing to publish.
-    if: github.repository == 'jhigginsGH/hippo-template'
+    if: github.repository == 'jhigginsGH/hippo'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
