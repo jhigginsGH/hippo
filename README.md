@@ -332,6 +332,32 @@ If git reports a conflict, fix the files it lists, `git add` them, and run `git 
 
 The merge commits this adds never reach `development`, since each pull request is squash-merged into one commit.
 
+### Test your change
+
+A regular user has one copy of Hippo, their vault. As a contributor you have two: your own vault, made from the template, which you use every day, and the clone of your fork, where you develop. Keep them apart:
+
+- Develop only in the clone. Your vault is private and holds your own knowledge. A repository made from the template shares no history with this one, so it cannot open a pull request, and your captures and updates would mix with your change.
+- Never run `bootstrap.py` in the clone. Bootstrap connects Claude Code to the folder it runs in, so your sessions would stop using your vault.
+
+Before you open a pull request, run the tests and the lint in the clone. On Windows, use Git Bash, with `py -3` in place of `python3`.
+
+```
+python3 -m unittest discover -s tests -t .
+python3 bin/hippo.py lint
+```
+
+The tests work in temporary folders and never touch your vault or your Claude Code setup.
+
+To try your change on your own knowledge, run the clone's CLI with `HIPPO_HOME` naming your vault:
+
+```
+HIPPO_HOME=~/path/to/your-vault python3 bin/hippo.py search "<terms>"
+```
+
+Stick to commands that only read, such as `search`, `tree`, `neighbors` and `lint`. A command that writes, such as `capture`, would commit your test into your vault.
+
+The checks on your pull request then run the same tests, a type check and the lint on Linux, macOS and Windows.
+
 ### Open the pull request
 
 Push your latest work with `git push`, then open a pull request into `jhigginsGH/hippo`'s `development` branch. Title it as a Conventional Commit, such as `fix(search): match plural words`, since the title becomes the commit the release notes are built from. Leave `VERSION` and `RELEASE_NOTES.md` alone: only a release changes them.
