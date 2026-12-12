@@ -294,6 +294,48 @@ When a new version is out, the line that starts each session says so. Run `/hipp
 
 Clone your vault there and run `bootstrap.py`. [MANUAL.md](MANUAL.md#setting-up-another-machine) has the details.
 
+## Contributing
+
+Contributions come in as pull requests from your own fork into the `development` branch. `main` holds only releases, so never target it.
+
+### Make your fork
+
+1. On [the repository's page](https://github.com/jhigginsGH/hippo), choose **Fork**.
+2. Clone your fork and add this repository as `upstream`, so you can pull its changes:
+
+   ```
+   git clone https://github.com/<your-account>/hippo.git
+   cd hippo
+   git remote add upstream https://github.com/jhigginsGH/hippo.git
+   ```
+
+### Start a feature
+
+Start each feature on its own branch, made from the latest `development` of this repository, and push it to your fork once, so a plain `git push` works from then on:
+
+```
+git fetch upstream
+git switch -c feat/<short-name> upstream/development
+git push -u origin feat/<short-name>
+```
+
+### Keep your branch up to date
+
+Other pull requests land in `development` while you work. Bring them into your branch before you open a pull request, and whenever `development` moves on, so your change is tested against the current code:
+
+```
+git pull --no-rebase --no-edit upstream development
+git push
+```
+
+If git reports a conflict, fix the files it lists, `git add` them, and run `git commit --no-edit`, then `git push`.
+
+The merge commits this adds never reach `development`, since each pull request is squash-merged into one commit.
+
+### Open the pull request
+
+Push your latest work with `git push`, then open a pull request into `jhigginsGH/hippo`'s `development` branch. Title it as a Conventional Commit, such as `fix(search): match plural words`, since the title becomes the commit the release notes are built from. Leave `VERSION` and `RELEASE_NOTES.md` alone: only a release changes them.
+
 ## License
 
 [MIT](LICENSE)
