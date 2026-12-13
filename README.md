@@ -28,9 +28,17 @@ This repository is a template: you make your own private copy, which becomes you
 
    On Windows, keep it out of OneDrive, which corrupts git repositories.
 
-3. **Start Claude Code** in that folder and paste [Prompt 1](#prompt-1-set-up-hippo). It installs Hippo and fits it to the skills you use.
+3. **Run bootstrap** in that folder:
 
-4. **Start a new session** in the same folder and paste [Prompt 2](#prompt-2-fill-in-your-core). It interviews you, so Hippo knows you from the start.
+   ```
+   python3 bootstrap.py
+   ```
+
+   On Windows, run `py -3 bootstrap.py`. It asks which agent harnesses to connect to your vault, with the ones it finds already ticked: check that Claude Code shows `[x]` (typing its number ticks or unticks it), then press Enter. It ends with a check; fix any line that says NOT, or let Prompt 1 help. [What gets installed](#what-gets-installed) lists what it changes.
+
+4. **Optionally, fit Hippo to your skills.** Start Claude Code in the same folder and paste [Prompt 1](#prompt-1-set-up-hippo). It checks your setup and adds Hippo steps to the skills you use.
+
+5. **Start a new session** in the same folder and paste [Prompt 2](#prompt-2-fill-in-your-core). It interviews you, so Hippo knows you from the start.
 
 Both prompts show you each change and wait for your approval. Copy one with the button at the top right of its box.
 
@@ -39,7 +47,7 @@ After that, work as usual. [MANUAL.md](MANUAL.md) explains day-to-day use. The o
 ## Prompt 1: Set up Hippo
 
 ````text
-Set up Hippo, my personal knowledge vault, on this machine, and fit it to the way I work. This folder is the vault.
+Check Hippo, my personal knowledge vault, on this machine, and fit it to the way I work. This folder is the vault. I may already have run bootstrap.py, which installs it.
 
 Rules for the whole task:
 
@@ -66,18 +74,17 @@ Check each of these, and help me fix any that fails before going on:
 
 STEP 3: INSTALL
 
-Find my Claude Code config folder: the CLAUDE_CONFIG_DIR environment variable if it is set, otherwise ~/.claude. Tell me what bootstrap.py will change there:
+Find my Claude Code config folder: the CLAUDE_CONFIG_DIR environment variable if it is set, otherwise ~/.claude. If its CLAUDE.md already holds a block marked hippo:begin, bootstrap.py has run: say so, and with my approval run it again as below to show its check, then go on from the check. Otherwise, tell me what bootstrap.py will change there:
 
 - CLAUDE.md: a marked block that loads Hippo's rules and my coding standards into every session. If my CLAUDE.md imports a coding-standards.md that I keep in the config folder, the block leaves Hippo's copy out; Prompt 2 covers joining the two.
 - settings.json: two hooks (at session start and before compaction) and permission rules, so that running Hippo's commands and reading its files need no prompt, except updating Hippo, which always asks.
 - skills/: links to Hippo's skills.
-- hippo-run: a small script holding this machine's paths.
 
-It also adds a `hippo` command to ~/.local/bin, and on Windows adds that folder to my PATH. It backs up each config file before changing it, and `bootstrap.py --uninstall` undoes everything.
+It also adds a `hippo` command to ~/.local/bin, which holds this machine's paths and which the hooks run, and on Windows adds that folder to my PATH. It lists the harnesses it connected in .git/hippo-harnesses.json, which never leaves this machine. It backs up each config file before changing it, and `bootstrap.py --uninstall` undoes everything.
 
 Two things happen without asking me, so say so clearly: Hippo commits and pushes what it captures to my private vault, and it looks on GitHub once a day for a new version. The second can be turned off with `update_check` in config/settings.json.
 
-When I approve, run `python3 bootstrap.py`, or `py -3 bootstrap.py` on Windows. It ends with a check. If a line says NOT, fix the cause, with my approval, and run it again until none does. One exception: once you have added ~/.local/bin to PATH in my shell profile, the `command` line keeps saying NOT until I restart Claude Code from a new terminal, so go on without it.
+When I approve, run `python3 bootstrap.py --harness claude`, or `py -3 bootstrap.py --harness claude` on Windows: the flag answers the question it would ask me in a terminal. It ends with a check. If a line says NOT, fix the cause, with my approval, and run it again until none does. One exception: once you have added ~/.local/bin to PATH in my shell profile, the `command` line keeps saying NOT until I restart Claude Code from a new terminal, so go on without it.
 
 STEP 4: FIND MY SKILLS
 
@@ -251,17 +258,17 @@ LAST STEP: CHECK AND SAVE
 
 ## What gets installed
 
-`bootstrap.py` connects your vault to Claude Code. It is safe to run again at any time, and it backs up each config file before changing it.
+`bootstrap.py` connects your vault to each agent harness you choose; Claude Code is the one Hippo supports today. It is safe to run again at any time, and it backs up each config file before changing it. When it runs without a terminal, as `/hippo-update` runs it, it reconnects the harnesses it connected before.
 
 | What | Where | Why |
 | --- | --- | --- |
 | A marked block | `~/.claude/CLAUDE.md` | Loads Hippo's rules and your coding standards into every session |
-| Two hooks and permission rules | `~/.claude/settings.json` | Start Hippo with each session, and run it without prompts |
+| Two hooks and permission rules | `~/.claude/settings.json` | Start Hippo with each session through the `hippo` command, and run it without prompts |
 | Skill links | `~/.claude/skills/` | Give you `/hippo`, `/hippo-capture`, `/hippo-ingest`, `/hippo-link` and `/hippo-update` |
-| `hippo-run` | `~/.claude/` | Holds this machine's paths |
-| `hippo` command | `~/.local/bin/` | Runs Hippo from any terminal |
+| `hippo` command | `~/.local/bin/` | Runs Hippo from any terminal and for every harness's hooks, with this machine's paths |
+| The list of connected harnesses | `.git/hippo-harnesses.json` in the vault | Lets a later run reconnect them; never synced |
 
-To remove all of it, run `python3 bootstrap.py --uninstall` (`py -3 bootstrap.py --uninstall` on Windows). Your vault is not touched.
+To remove all of it, run `python3 bootstrap.py --uninstall` (`py -3 bootstrap.py --uninstall` on Windows). To disconnect one harness and keep the rest, name it: `python3 bootstrap.py --uninstall --harness claude`. Your vault is not touched.
 
 ## What is in the vault
 
@@ -273,7 +280,7 @@ To remove all of it, run `python3 bootstrap.py --uninstall` (`py -3 bootstrap.py
 | `hippo/research/` | Saved research, with its sources |
 | `inbox/` | Captures waiting for `/hippo-ingest` |
 | `archive/` | Retired nodes, and what you turned down |
-| `bin/`, `claude/`, `config/`, `templates/`, `tests/`, `bootstrap.py` | Hippo itself |
+| `bin/`, `harnesses/`, `skills/`, `config/`, `templates/`, `tests/`, `bootstrap.py` | Hippo itself |
 
 ## Privacy
 
