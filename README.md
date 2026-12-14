@@ -324,7 +324,8 @@ git push -u origin feat/<short-name>
 Other pull requests land in `development` while you work. Bring them into your branch before you open a pull request, and whenever `development` moves on, so your change is tested against the current code:
 
 ```
-git pull --no-rebase --no-edit upstream development
+git fetch upstream
+git merge --no-edit upstream/development
 git push
 ```
 
@@ -337,7 +338,7 @@ The merge commits this adds never reach `development`, since each pull request i
 A regular user has one copy of Hippo, their vault. As a contributor you have two: your own vault, made from the template, which you use every day, and the clone of your fork, where you develop. Keep them apart:
 
 - Develop only in the clone. Your vault is private and holds your own knowledge. A repository made from the template shares no history with this one, so it cannot open a pull request, and your captures and updates would mix with your change.
-- Never run `bootstrap.py` in the clone. Bootstrap connects Claude Code to the folder it runs in, so your sessions would stop using your vault.
+- Never run `bootstrap.py` in the clone. Bootstrap points the `hippo` command and every harness you connect at the folder it runs in, so your sessions would stop using your vault.
 
 Before you open a pull request, run the tests and the lint in the clone. On Windows, use Git Bash, with `py -3` in place of `python3`.
 
@@ -360,7 +361,7 @@ The checks on your pull request then run the same tests, a type check and the li
 
 ### Open the pull request
 
-Push your latest work with `git push`, then open a pull request into `jhigginsGH/hippo`'s `development` branch. Title it as a Conventional Commit, such as `fix(search): match plural words`, since the title becomes the commit the release notes are built from. Leave `VERSION` and `RELEASE_NOTES.md` alone: only a release changes them.
+Push your latest work with `git push`, then open a pull request into `jhigginsGH/hippo`'s `development` branch. Title it as a Conventional Commit, such as `fix(search): match plural words`, since the title becomes the commit the release notes are built from. A pull request with a single commit is squashed under that commit's message instead, so write it the same way. Leave `VERSION` and `RELEASE_NOTES.md` alone: only a release changes them.
 
 ## License
 
