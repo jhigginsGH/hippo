@@ -76,7 +76,7 @@ STEP 3: INSTALL
 
 Find my Claude Code config folder: the CLAUDE_CONFIG_DIR environment variable if it is set, otherwise ~/.claude. If its CLAUDE.md already holds a block marked hippo:begin, bootstrap.py has run: say so, and with my approval run it again as below to show its check, then go on from the check. Otherwise, tell me what bootstrap.py will change there:
 
-- CLAUDE.md: a marked block that loads Hippo's rules and my coding standards into every session. If my CLAUDE.md imports a coding-standards.md that I keep in the config folder, the block leaves Hippo's copy out; Prompt 2 covers joining the two.
+- CLAUDE.md: a marked block that loads Hippo's rules into every session. The rules load my coding standards from the vault, so the block does not import them itself. If my CLAUDE.md also imports coding standards of my own, both load; Prompt 2 covers joining the two.
 - settings.json: two hooks (at session start and before compaction) and permission rules, so that running Hippo's commands and reading its files need no prompt, except updating Hippo, which always asks.
 - skills/: links to Hippo's skills.
 
@@ -150,7 +150,7 @@ Tell me, briefly:
 
 - what was installed, and which skills were changed
 - where the backups are, and that `python3 bootstrap.py --uninstall` (`py -3 bootstrap.py --uninstall` on Windows) removes Hippo but not the steps added to my skills
-- that the next session should start with a line saying "Hippo loaded"; if it does not, the Troubleshooting section of MANUAL.md helps. If my CLAUDE.md imports a coding-standards.md that I keep in the config folder, the line warns that Hippo's coding standards are not loading until Prompt 2 joins the two.
+- that the next session should start with a line saying "Hippo loaded"; if it does not, the Troubleshooting section of MANUAL.md helps.
 - that the next thing to do is start a new session in this folder and paste Prompt 2 from README.md
 ````
 
@@ -203,7 +203,7 @@ FILE 3: hippo/core/coding-standards.md, CODING STANDARDS
 
 This loads into every session, so keep it under about 80 lines. If I do not write code, skip it.
 
-First check that it loads: follow the imports in my CLAUDE.md, the lines starting with @, and the imports in those files. If none leads to this file, because a coding-standards.md of my own is imported instead, each session warns that Hippo's is not loading. Explain that, and recommend moving my standards into Hippo's file and replacing the text of mine with one line that imports it, `@` followed by the full path of hippo/core/coding-standards.md, so there is one copy. If I agree, do it after I approve the new file: back mine up, edit it, and run bootstrap.py again. If I would rather not, leave both files as they are, tell me the warning will stay, and go on to the next file.
+hippo/core/index.md imports this file, so it loads wherever Hippo's rules do. First check whether my CLAUDE.md, or a file it imports through a line starting with @, also loads coding standards of my own. If it does, both sets load into every session. Explain that, and recommend moving my standards into Hippo's file and deleting the line that imports mine, so there is one copy and it loads in every harness Hippo connects. If I agree, do it after I approve the new file: back up the file that holds the import line and my standards file, then delete the import line. If I would rather not, leave both files as they are, tell me both sets will keep loading, and go on to the next file.
 
 Cover:
 
