@@ -1,0 +1,9 @@
+# Obsidian's settings, wherever a vault is opened (the vault itself is plain markdown)
+.obsidian/
+# Python and tool caches
+__pycache__/
+*.pyc
+.mypy_cache/
+# Operating system litter
+.DS_Store
+Thumbs.db
