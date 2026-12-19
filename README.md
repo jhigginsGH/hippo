@@ -82,7 +82,7 @@ Find my Claude Code config folder: the CLAUDE_CONFIG_DIR environment variable if
 
 It also adds a `hippo` command to ~/.local/bin, which holds this machine's paths and which the hooks run, and on Windows adds that folder to my PATH. It lists the harnesses it connected in .git/hippo-harnesses.json, which never leaves this machine. It backs up each config file before changing it, and `bootstrap.py --uninstall` undoes everything.
 
-Two things happen without asking me, so say so clearly: Hippo commits and pushes what it captures to my private vault, and it looks on GitHub once a day for a new version. The second can be turned off with `update_check` in config/settings.json.
+Two things happen without asking me, so say so clearly: Hippo commits and pushes what it captures to my private vault, and it looks on GitHub for a new version at every session start. The second can be turned off with `update_check` in config/settings.json.
 
 When I approve, run `python3 bootstrap.py --harness claude`, or `py -3 bootstrap.py --harness claude` on Windows: the flag answers the question it would ask me in a terminal. It ends with a check. If a line says NOT, fix the cause, with my approval, and run it again until none does. One exception: once you have added ~/.local/bin to PATH in my shell profile, the `command` line keeps saying NOT until I restart Claude Code from a new terminal, so go on without it.
 
@@ -284,7 +284,7 @@ To remove all of it, run `python3 bootstrap.py --uninstall` (`py -3 bootstrap.py
 
 ## Privacy
 
-Your vault goes only to your own repository, so keep it private. What Claude reads from the vault during a session goes to Anthropic, as everything in a session does. Once a day Hippo asks GitHub whether there is a new version, which sends nothing about you; set `update_check` to `false` in `config/settings.json` to stop that. Hippo refuses to save text that looks like a password or key, but keep secrets out yourself too.
+Your vault goes only to your own repository, so keep it private. What Claude reads from the vault during a session goes to Anthropic, as everything in a session does. Hippo asks GitHub for a new version at every session start, which sends nothing about you; set `update_check` to `false` in `config/settings.json` to stop that. Hippo refuses to save text that looks like a password or key, but keep secrets out yourself too.
 
 ## Updates
 
