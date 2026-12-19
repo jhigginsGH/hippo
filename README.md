@@ -314,6 +314,10 @@ Contributions come in as pull requests from your own fork into the `development`
    git remote add upstream https://github.com/jhigginsGH/hippo.git
    ```
 
+### Claim an issue
+
+Before you start on an issue, comment `/claim` on it, so others know you're working on it. You're assigned to it at once, unless someone else already has it. You can hold one claimed issue at a time, so comment `/unclaim` on it to give it back before you claim another. If a claimed issue has no activity from you for 10 days, such as a comment or a pull request that links to it, it's released for someone else. Mention the issue as `#<number>` in your pull request's description, so the pull request shows on the issue. Issues labeled `good first issue` or `help wanted` are good places to start.
+
 ### Start a feature
 
 Start each feature on its own branch, made from the latest `development` of this repository, and push it to your fork once, so a plain `git push` works from then on:

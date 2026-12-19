@@ -1,0 +1,113 @@
+name: release stale claims
+
+# Once a day, give back any claimed issue whose claimer has done nothing on it for 10 days.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  release:
+    # Other people's vaults are made from this template, so they skip the job.
+    if: github.repository == 'jhigginsGH/hippo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const DAYS_UNTIL_RELEASE = 10;
+            const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
+            const releaseCutoff = Date.now() - DAYS_UNTIL_RELEASE * MILLISECONDS_PER_DAY;
+            const PUSH_PERMISSIONS = ["admin", "maintain", "write"];
+
+            /**
+             * Tell whether a user can push to this repository, so their own assignments are never released.
+             *
+             * @param {string} username - The GitHub login to check.
+             * @returns {Promise<boolean>} True for anyone with write access or more.
+             */
+            async function canPush(username) {
+              const permissionResponse = await github.rest.repos.getCollaboratorPermissionLevel({
+                ...context.repo,
+                username: username,
+              });
+              return PUSH_PERMISSIONS.includes(permissionResponse.data.permission);
+            }
+
+            /**
+             * Find the latest time a user worked on an issue: when they were assigned, their
+             * comments on it, pull requests of theirs that mention it, and pull requests they
+             * linked to it from the issue's Development sidebar.
+             *
+             * @param {number} issueNumber - The issue to look at.
+             * @param {string} username - The assignee whose activity counts.
+             * @returns {Promise<number>} The time of their latest activity, in milliseconds since the epoch.
+             */
+            async function latestActivityTime(issueNumber, username) {
+              const timelineEvents = await github.paginate(github.rest.issues.listEventsForTimeline, {
+                ...context.repo,
+                issue_number: issueNumber,
+                per_page: 100,
+              });
+              let latestTime = 0;
+              for (const timelineEvent of timelineEvents) {
+                const isCrossReference = timelineEvent.event === "cross-referenced";
+                const linkedSource = isCrossReference ? timelineEvent.source?.issue : undefined;
+                const isTheirAssignment = timelineEvent.event === "assigned" && timelineEvent.assignee?.login === username;
+                const isTheirComment = timelineEvent.event === "commented" && timelineEvent.actor?.login === username;
+                const isTheirLink = timelineEvent.event === "connected" && timelineEvent.actor?.login === username;
+                const isTheirPullRequest = Boolean(linkedSource?.pull_request) && linkedSource?.user?.login === username;
+                let activityTime = 0;
+                if (isTheirAssignment || isTheirComment || isTheirLink) {
+                  activityTime = Date.parse(timelineEvent.created_at);
+                } else if (isTheirPullRequest) {
+                  activityTime = Date.parse(linkedSource.updated_at);
+                }
+                if (activityTime > latestTime) {
+                  latestTime = activityTime;
+                }
+              }
+              return latestTime;
+            }
+
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo,
+              state: "open",
+              assignee: "*",
+              per_page: 100,
+            });
+
+            for (const openIssue of openIssues) {
+              // The issues list includes pull requests, which are never claimed.
+              if (openIssue.pull_request) {
+                continue;
+              }
+              for (const assignee of openIssue.assignees) {
+                const username = assignee.login;
+                if (await canPush(username)) {
+                  continue;
+                }
+                const latestActivity = await latestActivityTime(openIssue.number, username);
+                if (latestActivity > releaseCutoff) {
+                  continue;
+                }
+                await github.rest.issues.removeAssignees({
+                  ...context.repo,
+                  issue_number: openIssue.number,
+                  assignees: [username],
+                });
+                await github.rest.issues.createComment({
+                  ...context.repo,
+                  issue_number: openIssue.number,
+                  body:
+                    `@${username}, this issue had no activity from you for ${DAYS_UNTIL_RELEASE} days, ` +
+                    `so it's open for someone else now. Comment \`/claim\` to take it again.`,
+                });
+                core.info(`Released #${openIssue.number} from ${username}.`);
+              }
+            }
