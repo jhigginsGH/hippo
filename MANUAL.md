@@ -92,7 +92,7 @@ frontend-design (hub)
   color-theory
 ```
 
-A node joins a hub by naming it in its own `parent:` list, such as `parent: ["[[frontend-design]]"]`, and can have several parents. The hub doesn't list its children: `hippo tree frontend-design` builds the list, so it never goes stale. Ingest and `/hippo-link` propose new hubs as topics grow, and you approve each one. To start one by hand, copy `templates/hub.md`.
+A node joins a hub by naming it in its own `parent:` list, such as `parent: ["[[frontend-design]]"]`, and can have several parents. A node under a sub-hub names only the sub-hub, and still shows under the hubs above it through the sub-hub. The hub doesn't list its children: `hippo tree frontend-design` builds the list, so it never goes stale. Ingest and `/hippo-link` propose new hubs as topics grow, and you approve each one. To start one by hand, copy `templates/hub.md`.
 
 ### Project hubs
 
