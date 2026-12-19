@@ -26,7 +26,9 @@ def write_file(root: Path, path_text: str, content: str) -> None:
     """
     file_path = root / path_text
     file_path.parent.mkdir(parents=True, exist_ok=True)
-    file_path.write_text(content, encoding="utf-8", newline="\n")
+    # write_bytes keeps the line endings as given; write_text's newline needs Python 3.10.
+    content_bytes = content.encode("utf-8")
+    file_path.write_bytes(content_bytes)
 
 
 def make_repository(root: Path, files: dict[str, str]) -> None:

@@ -197,7 +197,7 @@ def is_list_current(repository: Path, hippo: ModuleType) -> bool:
         FileListError: When the list cannot be built.
     """
     new_list = build_file_list(repository, hippo)
-    list_path = repository / hippo.FILE_LIST_PATH
+    list_path: Path = repository / hippo.FILE_LIST_PATH
     if not list_path.is_file():
         return False
     raw_list = list_path.read_bytes()
@@ -257,7 +257,7 @@ def write_list(repository: Path, hippo: ModuleType) -> int:
         FileListError: When the list cannot be built.
     """
     new_list = build_file_list(repository, hippo)
-    list_path = repository / hippo.FILE_LIST_PATH
+    list_path: Path = repository / hippo.FILE_LIST_PATH
     list_path.write_bytes(new_list)
     print(f"Wrote {hippo.FILE_LIST_PATH}.")
     return 0
