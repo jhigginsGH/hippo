@@ -74,13 +74,13 @@ Check each of these, and help me fix any that fails before going on:
 
 STEP 3: INSTALL
 
-Find my Claude Code config folder: the CLAUDE_CONFIG_DIR environment variable if it is set, otherwise ~/.claude. If its CLAUDE.md already holds a block marked hippo:begin, bootstrap.py has run: say so, and with my approval run it again as below to show its check, then go on from the check. Otherwise, tell me what bootstrap.py will change there:
+Find my Claude Code config folder: the CLAUDE_CONFIG_DIR environment variable if it is set, otherwise ~/.claude. If its CLAUDE.md already holds a block marked hippo:begin, bootstrap.py has run: say so, then check that `hippo status` runs and its Vault line names this folder, that the block imports this folder's hippo/core/index.md (the import may start with ~ for my home folder, and either line may use other slashes, drive-letter case or a symlink's real path; compare the folders they name), that settings.json in the config folder has session-start and pre-compaction hooks running hippo, and that the config folder's skills/ has every skill in the vault's skills/ folder, each as a link to it or as a copy holding a .hippo-bootstrap-copy file. If all four hold, tell me the two things below that happen without asking me, then go on to step 4. If any fails, tell me which, tell me the two things below that happen without asking me, then with my approval run bootstrap.py as the last paragraph of this step describes, to see its check and fix what it reports. Otherwise, tell me what bootstrap.py will change there:
 
-- CLAUDE.md: a marked block that loads Hippo's rules into every session. The rules load my coding standards from the vault, so the block does not import them itself. If my CLAUDE.md also imports coding standards of my own, both load; Prompt 2 covers joining the two.
-- settings.json: two hooks (at session start and before compaction) and permission rules, so that running Hippo's commands and reading its files need no prompt, except updating Hippo, which always asks.
+- CLAUDE.md: a marked block that imports Hippo's core index, hippo/core/index.md, into every session. The index loads Hippo's rules, my own rules and my coding standards from the vault. If my CLAUDE.md also imports coding standards of my own, both load; Prompt 2 covers joining the two.
+- settings.json: two hooks (at session start and before compaction) and permission rules, so that running Hippo's commands, and reading the vault and Claude Code's auto memory, need no prompt, except updating Hippo, which always asks.
 - skills/: links to Hippo's skills.
 
-It also adds a `hippo` command to ~/.local/bin, which holds this machine's paths and which the hooks run, and on Windows adds that folder to my PATH. It lists the harnesses it connected in .git/hippo-harnesses.json, which never leaves this machine. It backs up each config file before changing it, and `bootstrap.py --uninstall` undoes everything.
+It also adds a `hippo` command to ~/.local/bin, which holds this machine's paths and which the hooks run, and on Windows adds that folder to my PATH. It lists the harnesses it connected in .git/hippo-harnesses.json, which never leaves this machine, and records what it added in hippo-bootstrap.json in the config folder. It backs up each config file before changing it, and `bootstrap.py --uninstall` undoes everything.
 
 Two things happen without asking me, so say so clearly: Hippo commits and pushes what it captures to my private vault, and it looks on GitHub for a new version at every session start. The second can be turned off with `update_check` in config/settings.json.
 
@@ -262,11 +262,16 @@ LAST STEP: CHECK AND SAVE
 
 | What | Where | Why |
 | --- | --- | --- |
-| A marked block | `~/.claude/CLAUDE.md` | Loads Hippo's rules and your coding standards into every session |
-| Two hooks and permission rules | `~/.claude/settings.json` | Start Hippo with each session through the `hippo` command, and run it without prompts |
-| Skill links | `~/.claude/skills/` | Give you `/hippo`, `/hippo-capture`, `/hippo-ingest`, `/hippo-link` and `/hippo-update` |
+| A marked block | `~/.claude/CLAUDE.md` | Imports `hippo/core/index.md`, which loads Hippo's rules, your rules and your coding standards into every session |
+| Two hooks and permission rules | `~/.claude/settings.json` | Run `hippo` at session start and before compaction, and skip prompts for `hippo` and for reading the vault and auto memory, except `hippo update` |
+| Skill links | `~/.claude/skills/` | Give you `/hippo`, `/hippo-capture`, `/hippo-ingest`, `/hippo-link`, `/hippo-research` and `/hippo-update`; copied instead where links are not allowed |
+| A record of what it added | `~/.claude/hippo-bootstrap.json` | Lets a later run or `--uninstall` undo exactly what it added |
 | `hippo` command | `~/.local/bin/` | Runs Hippo from any terminal and for every harness's hooks, with this machine's paths |
 | The list of connected harnesses | `.git/hippo-harnesses.json` in the vault | Lets a later run reconnect them; never synced |
+
+If `CLAUDE_CONFIG_DIR` is set, the Claude Code files go in that folder instead of `~/.claude`.
+
+On Windows, the command is also installed as `hippo.cmd`, and `~/.local/bin` is added to your `PATH`.
 
 To remove all of it, run `python3 bootstrap.py --uninstall` (`py -3 bootstrap.py --uninstall` on Windows). To disconnect one harness and keep the rest, name it: `python3 bootstrap.py --uninstall --harness claude`. Your vault is not touched.
 
@@ -280,7 +285,7 @@ To remove all of it, run `python3 bootstrap.py --uninstall` (`py -3 bootstrap.py
 | `hippo/research/` | Saved research, with its sources |
 | `inbox/` | Captures waiting for `/hippo-ingest` |
 | `archive/` | Retired nodes, and what you turned down |
-| `bin/`, `harnesses/`, `skills/`, `config/`, `templates/`, `tests/`, `bootstrap.py` | Hippo itself |
+| `bin/`, `harnesses/`, `skills/`, `config/`, `templates/`, `tests/`, `bootstrap.py`, `MANUAL.md`, `GLOSSARY.md`, `VERSION` | Hippo itself |
 
 ## Privacy
 
@@ -288,7 +293,7 @@ Your vault goes only to your own repository, so keep it private. What Claude rea
 
 ## Updates
 
-When a new version is out, the line that starts each session says so. Run `/hippo-update` to see what changed and install it. It replaces Hippo's own files and leaves your nodes alone. [The releases page](https://github.com/jhigginsGH/hippo/releases) lists every version.
+When a new version is out, the line that starts each session says so. Run `/hippo-update` to see what changed and install it. It replaces Hippo's own files and leaves your nodes alone. Run it on one machine only. On your other machines, pull the vault and run `bootstrap.py` again. [The releases page](https://github.com/jhigginsGH/hippo/releases) lists every version.
 
 ## Using it on another machine
 
