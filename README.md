@@ -370,7 +370,7 @@ The checks on your pull request then run the same tests, a type check and the li
 
 ### Open the pull request
 
-Push your latest work with `git push`, then open a pull request into `jhigginsGH/hippo`'s `development` branch. Title it as a Conventional Commit, such as `fix(search): match plural words`, since the title becomes the commit the release notes are built from. A pull request with a single commit is squashed under that commit's message instead, so write it the same way. Leave `VERSION` and `RELEASE_NOTES.md` alone: only a release changes them.
+Push your latest work with `git push`, then open a pull request into `jhigginsGH/hippo`'s `development` branch. Title it as a Conventional Commit, such as `fix(search): match plural words`, since the title becomes the commit the release notes are built from. A pull request with a single commit is squashed under that commit's message instead, so write it the same way. Leave `VERSION`, `RELEASE_NOTES.md` and `config/hippo-files.json` alone: only a release changes them. If you add a file outside the folders `scripts/build_file_list.py` already names in `SHIPPED_PATHS` or `KEPT_PATHS`, add it to one of them, so a release knows whether it reaches users' vaults; the checks fail until you do. Run `python3 scripts/build_file_list.py --names` to check before you push.
 
 ## License
 

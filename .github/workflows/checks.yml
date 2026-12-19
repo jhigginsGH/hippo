@@ -34,7 +34,15 @@ jobs:
           git config --global user.email "ci@example.invalid"
       - name: Tests
         run: uv run --no-project python -m unittest discover -s tests -t .
+      - name: Release script tests
+        run: uv run --no-project python -m unittest discover -s scripts
       - name: Type check
-        run: uv run --no-project --with mypy==1.19.1 mypy --strict bin/hippo.py bootstrap.py harnesses
+        run: uv run --no-project --with mypy==1.19.1 mypy --strict bin/hippo.py bootstrap.py harnesses scripts
+      - name: Every file is named as shipped or kept
+        run: uv run --no-project python scripts/build_file_list.py --names
+      # The list lags behind development between releases; a release must bring it up to date.
+      - name: File list is up to date
+        if: github.base_ref == 'main'
+        run: uv run --no-project python scripts/build_file_list.py --check
       - name: Lint the vault
         run: uv run --no-project python bin/hippo.py lint
