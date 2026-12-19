@@ -1,0 +1,69 @@
+name: Bug report
+description: Something in Hippo is broken or does the wrong thing.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing Hippo. Check the [troubleshooting table](https://github.com/jhigginsGH/hippo/blob/main/MANUAL.md#troubleshooting) first; it may already have a fix.
+
+        Please leave out anything private: don't paste the contents of your nodes, captures or research, trim any research topic names from the `hippo status` output, and replace your user name in paths with `<user>` if you'd rather not share it.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, and what Hippo did.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The commands you ran or the skill you used, in order.
+      placeholder: |
+        1. Run `hippo capture ...`
+        2. ...
+  - type: textarea
+    id: error-output
+    attributes:
+      label: Error output
+      description: Any error message or traceback, copied as text.
+      render: text
+  - type: textarea
+    id: hippo-status
+    attributes:
+      label: hippo status output
+      description: Run `hippo status` in your vault and paste what it prints. It includes the Hippo version.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: operating-system
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      description: The output of `python3 --version` (`py -3 --version` on Windows).
+    validations:
+      required: true
+  - type: input
+    id: harness
+    attributes:
+      label: Agent harness and version
+      description: For example, Claude Code 2.1.0 (`claude --version`).
+    validations:
+      required: true
