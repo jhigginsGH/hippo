@@ -1,0 +1,30 @@
+{
+  "reverify_after_days": 30,
+  "rubric": [
+    {"score": "9-10", "meaning": "Authoritative and directly verified", "evidence": "Primary official source for the subject, current for the version in question; or the user's explicit statement in their own words; or verified by running it"},
+    {"score": "8", "meaning": "Authoritative", "evidence": "Primary official source, read directly, not yet exercised; or consistent first-hand observation across the user's code"},
+    {"score": "6-7", "meaning": "Reliable", "evidence": "Reputable secondary sources that agree, or a single clear first-hand observation"},
+    {"score": "4-5", "meaning": "Plausible", "evidence": "A single secondary source, community answers, or a reasonable inference from limited evidence"},
+    {"score": "2-3", "meaning": "Weak", "evidence": "Unsourced claims, old or version-mismatched material, or a guess"},
+    {"score": "1", "meaning": "Unreliable", "evidence": "Contradicted by better evidence"}
+  ],
+  "source_classes": ["primary-official", "primary-code", "secondary-reputable", "community", "unknown"],
+  "tier_adjustments": {
+    "applies_to": "claims resting on the agent's own reasoning or summary, never claims backed by a recorded primary source or a verbatim quote",
+    "strong": 0,
+    "standard": -1,
+    "weak": -2
+  },
+  "guardrails": {
+    "high_score_minimum": 8,
+    "unsourced_research_maximum": 3,
+    "bare_inference_maximum": 6,
+    "primary_floor_minimum": 8,
+    "minimum_reason_words": 3
+  },
+  "usage": {
+    "core_promotion_minimum": 8,
+    "treat_as_lead_at_or_below": 5,
+    "recheck_at_ingest_at_or_below": 4
+  }
+}

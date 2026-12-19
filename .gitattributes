@@ -1,0 +1,5 @@
+# Force LF everywhere so nodes and scripts do not churn between Linux, macOS and Windows.
+* text=auto eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.json text eol=lf

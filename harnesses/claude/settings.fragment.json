@@ -1,0 +1,41 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{hook_command} context --harness claude",
+            "shell": "bash",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{hook_command} precompact --harness claude",
+            "shell": "bash",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(hippo *)",
+      "Read({vault}/**)",
+      "Read({config}/projects/*/memory/**)"
+    ],
+    "ask": [
+      "Bash(hippo update)",
+      "Bash(hippo update *)",
+      "Bash(*/hippo update)",
+      "Bash(*/hippo update *)"
+    ]
+  }
+}
