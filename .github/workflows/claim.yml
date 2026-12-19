@@ -1,0 +1,187 @@
+name: claim
+
+# A contributor comments /claim on an issue to be assigned to it, or /unclaim to give it back.
+# Each contributor holds one claimed issue at a time; people with write access have no limit.
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+jobs:
+  claim:
+    # Other people's vaults are made from this template, so they skip the job.
+    # Comments on pull requests and comments that are not a command skip it too.
+    if: >-
+      github.repository == 'jhigginsGH/hippo' &&
+      !github.event.issue.pull_request &&
+      (startsWith(github.event.comment.body, '/claim') || startsWith(github.event.comment.body, '/unclaim'))
+    # Commands on the same issue wait for each other, so two quick /claim comments can't both win.
+    # It sits on the job, so ordinary comments, which skip the job, never join the queue.
+    concurrency:
+      group: claim-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const issueNumber = context.payload.issue.number;
+            const commenter = context.payload.comment.user.login;
+            const commentText = context.payload.comment.body.trim();
+            const commentWords = commentText.split(/\s+/);
+            const command = commentWords[0];
+
+            /**
+             * Collect the logins of an issue's assignees.
+             *
+             * @param {Array<{login: string}>} assignees - The assignees as the API returns them.
+             * @returns {string[]} Their logins, in the same order.
+             */
+            function assigneeLogins(assignees) {
+              const logins = [];
+              for (const assignee of assignees) {
+                logins.push(assignee.login);
+              }
+              return logins;
+            }
+
+            const PUSH_PERMISSIONS = ["admin", "maintain", "write"];
+
+            /**
+             * Tell whether a user can push to this repository, which lifts the one-claim limit.
+             *
+             * @param {string} username - The GitHub login to check.
+             * @returns {Promise<boolean>} True for anyone with write access or more.
+             */
+            async function canPush(username) {
+              const permissionResponse = await github.rest.repos.getCollaboratorPermissionLevel({
+                ...context.repo,
+                username: username,
+              });
+              return PUSH_PERMISSIONS.includes(permissionResponse.data.permission);
+            }
+
+            /**
+             * Find the numbers of the other open issues assigned to a user.
+             *
+             * @param {string} username - The GitHub login to look up.
+             * @returns {Promise<number[]>} The issue numbers, leaving out this issue and any pull request.
+             */
+            async function otherClaimedIssueNumbers(username) {
+              const assignedItems = await github.paginate(github.rest.issues.listForRepo, {
+                ...context.repo,
+                state: "open",
+                assignee: username,
+                per_page: 100,
+              });
+              const issueNumbers = [];
+              for (const assignedItem of assignedItems) {
+                const isPullRequest = Boolean(assignedItem.pull_request);
+                if (!isPullRequest && assignedItem.number !== issueNumber) {
+                  issueNumbers.push(assignedItem.number);
+                }
+              }
+              return issueNumbers;
+            }
+
+            /**
+             * Reply on the issue that holds the command.
+             *
+             * @param {string} message - The reply's text.
+             */
+            async function reply(message) {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: issueNumber,
+                body: message,
+              });
+            }
+
+            /**
+             * Take the commenter off this issue, for /unclaim or to undo a claim that broke the one-claim limit.
+             */
+            async function undoClaim() {
+              await github.rest.issues.removeAssignees({
+                ...context.repo,
+                issue_number: issueNumber,
+                assignees: [commenter],
+              });
+            }
+
+            // The event's copy of the issue may be out of date, so read it again.
+            const issueResponse = await github.rest.issues.get({
+              ...context.repo,
+              issue_number: issueNumber,
+            });
+            const issue = issueResponse.data;
+            const currentAssignees = assigneeLogins(issue.assignees);
+
+            if (command === "/claim") {
+              if (issue.state !== "open") {
+                await reply(`@${commenter}, this issue is closed, so it can't be claimed.`);
+                return;
+              }
+              if (currentAssignees.includes(commenter)) {
+                await reply(`@${commenter}, you've already claimed this issue.`);
+                return;
+              }
+              if (currentAssignees.length > 0) {
+                await reply(`@${commenter}, this issue is already claimed by @${currentAssignees.join(", @")}.`);
+                return;
+              }
+              const isLimitedToOneClaim = !(await canPush(commenter));
+              if (isLimitedToOneClaim) {
+                const heldIssueNumbers = await otherClaimedIssueNumbers(commenter);
+                if (heldIssueNumbers.length > 0) {
+                  await reply(
+                    `@${commenter}, you can claim one issue at a time, and you already have #${heldIssueNumbers[0]}. ` +
+                    `Comment \`/unclaim\` there first to claim this one.`
+                  );
+                  return;
+                }
+              }
+              const assignResponse = await github.rest.issues.addAssignees({
+                ...context.repo,
+                issue_number: issueNumber,
+                assignees: [commenter],
+              });
+              // GitHub skips an assignee it won't accept without raising an error.
+              const updatedAssignees = assigneeLogins(assignResponse.data.assignees);
+              if (!updatedAssignees.includes(commenter)) {
+                await reply(`@${commenter}, GitHub wouldn't assign this issue to you. A maintainer will take a look.`);
+                return;
+              }
+              if (isLimitedToOneClaim) {
+                /*
+                 * Claims on different issues run side by side, so two quick /claim comments
+                 * could both pass the check above. Any claim that finds another one after
+                 * assigning is undone, so no one keeps two; at worst both are undone.
+                 */
+                const otherIssueNumbersAfterAssign = await otherClaimedIssueNumbers(commenter);
+                if (otherIssueNumbersAfterAssign.length > 0) {
+                  await undoClaim();
+                  await reply(
+                    `@${commenter}, you claimed another issue at the same moment, so this claim was undone. ` +
+                    `You can hold one issue at a time. If you no longer have one, comment \`/claim\` again.`
+                  );
+                  return;
+                }
+              }
+              await reply(
+                `@${commenter}, this issue is yours. If it sees no activity from you for 10 days, ` +
+                `it's released for someone else. Comment \`/unclaim\` to give it back sooner.`
+              );
+              return;
+            }
+
+            if (command === "/unclaim") {
+              if (!currentAssignees.includes(commenter)) {
+                await reply(`@${commenter}, you haven't claimed this issue.`);
+                return;
+              }
+              await undoClaim();
+              await reply(`@${commenter} gave this issue back. Comment \`/claim\` to take it.`);
+            }
