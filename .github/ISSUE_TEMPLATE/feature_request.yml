@@ -1,0 +1,21 @@
+name: Idea or request
+description: Suggest something Hippo could do, or do better.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out anything private, such as the contents of your nodes, captures or research.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you were trying to do
+      description: The task or situation where Hippo fell short.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: What would help
+      description: How you'd like Hippo to handle it.
+    validations:
+      required: true
