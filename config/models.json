@@ -1,0 +1,8 @@
+{
+  "tiers": {
+    "strong": ["claude-fable-*", "claude-opus-*"],
+    "standard": ["claude-sonnet-*"],
+    "weak": ["claude-haiku-*"]
+  },
+  "default": "weak"
+}

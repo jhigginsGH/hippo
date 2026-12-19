@@ -1,0 +1,12 @@
+{
+  "inbox_reminder_items": 10,
+  "inbox_reminder_days": 7,
+  "core_line_budget": 150,
+  "node_line_limit": 60,
+  "pull_timeout_seconds": 4,
+  "search_result_limit": 8,
+  "transcript_scan_days": 30,
+  "transcript_scan_excluded_projects": [],
+  "hub_proposal_minimum_nodes": 3,
+  "update_check": true
+}
