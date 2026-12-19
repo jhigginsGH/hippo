@@ -18,7 +18,7 @@ When `$ARGUMENTS` names a node slug or a folder, look for links to and from that
    - one is a project hub and the other a rule, decision or research topic that project relies on;
    - both settle parts of one larger subject, such as two nodes on a language's tooling.
 
-   When one of the pair is a topic hub and the other node belongs to its topic, the candidate is a **parent**, not a link: the node would name the hub in its `parent` list. A research topic can take a parent the same way. A node can have several parents.
+   When one of the pair is a topic hub and the other node belongs to its topic, the candidate is a **parent**, not a link: the node would name the hub in its `parent` list. A research topic can take a parent the same way. A node can have several parents, each the most specific hub that fits: a node under a sub-hub names the sub-hub, not the hubs above it at any level, since it reaches them through the sub-hub. So propose, for each topic a node belongs to, only the most specific hub.
 
    Then look for **hub proposals**, counting with `hub_proposal_minimum_nodes` in `config/settings.json`:
    - **a new hub**: at least that many nodes, research topics included, share a topic and sit under no hub, or only under a much broader one. Propose a hub for the topic, with its own `parent` if it would be a sub-hub;
@@ -30,14 +30,14 @@ When `$ARGUMENTS` names a node slug or a folder, look for links to and from that
 
 4. **Suggest.** If there are no candidates, no hub proposals and no duplicates, say so and stop. Otherwise show me one numbered list, numbered straight through, in three groups, each strongest first:
    - **Links**, one per line: `<n>. [[from-slug]] → [[to-slug]]: <reason, a few words>`.
-   - **Parents**: `<n>. [[node-slug]] under [[hub-slug]]: <reason>`.
-   - **Hubs**: `<n>. new hub "<title>" (under [[parent-slug]], if any) gathering [[a]], [[b]], [[c]]: <reason>`, or `<n>. promote [[node-slug]] to a hub gathering [[a]], [[b]], [[c]]: <reason>`.
+   - **Parents**: `<n>. [[node-slug]] under [[hub-slug]] (replacing [[broader-hub]], if it names one above the new hub): <reason>`.
+   - **Hubs**: `<n>. new hub "<title>" (under [[parent-slug]], if any) gathering [[a]], [[b]], [[c]] (each dropping [[broader-hub]], if it names one above the new hub): <reason>`, or `<n>. promote [[node-slug]] to a hub gathering [[a]], [[b]], [[c]] (each dropping [[broader-hub]], if it names one above the new hub): <reason>`.
 
    For links, when one node of a pair is in `hippo/core/`, make it the `to-slug`: core nodes load into every session, so no link is ever written into them. Say whether the link would also be added back in the other node. Below the list, show the duplicates from step 3. Then ask which to apply, and wait. Accept "all", "none", numbers, or numbers with an edited reason. Every suggestion I do not approve counts as rejected.
 
 5. **Apply what I approve.** For each approved link, add `- [[to-slug]]: <reason>` under the `## Related` heading of the first node, creating the heading at the end if it is missing. When the second node is outside `hippo/core/`, add the link back under its own `## Related`, with a reason written from its side. In every node you change, set `updated` to today. Leave the author and `confidence` as they are: a link is not a change to the node's content, and not evidence.
 
-   For each approved parent, add the hub to the node's `parent` list as a wikilink (`"[[hub-slug]]"`, so Obsidian's graph draws it), in a JSON list on one line, and set `updated` to today, leaving the author and `confidence` as they are.
+   For each approved parent, add the hub to the node's `parent` list as a wikilink (`"[[hub-slug]]"`, so Obsidian's graph draws it), in a JSON list on one line, in place of any hub above it there, at any level, and set `updated` to today, leaving the author and `confidence` as they are.
 
    For each approved hub:
    - **a new hub**: write it in `hippo/hubs/` from `templates/hub.md`, `basis: inferred`, scored as the Score rules give an inference, with a reason naming how many nodes it gathers; set its own `parent`, as a wikilink, if it is a sub-hub;

@@ -29,7 +29,7 @@ A **Hub** that sits under another hub, so a topic can branch into a tree, such a
 _Avoid_: child hub, sub-category
 
 **Parent**:
-A **Hub** that a **Node** or **Sub-hub** names as the topic it belongs to. A node can have several parents.
+A **Hub** that a **Node** or **Sub-hub** names as the topic it belongs to. A node can have several parents, each the most specific hub that fits: under a **Sub-hub**, it names the sub-hub and not the hubs above it.
 _Avoid_: folder, owner
 
 **Subject**:
