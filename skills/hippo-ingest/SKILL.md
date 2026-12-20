@@ -24,7 +24,7 @@ Consolidate my Hippo vault. `hippo` is the command the session-start block names
 
 5. **Decide what to do with every inbox item.** Read every capture in `inbox/` first, leaving out the research notices in `inbox/research/`, and group items that state the same rule. For each item or group, run `hippo search`, then choose one to propose. The rules in this step say what the change will be; step 9 makes it.
    - **merge** into the existing node that states the same idea;
-   - **create** a new node in `hippo/nodes/` from `templates/node.md`, one idea per node, titled by the subject it settles, not its answer. When it belongs to an existing hub's topic (`hippo tree` lists the hubs), set its `parent` to that hub as a wikilink (`"[[hub-slug]]"`), or to several when it belongs to more than one; the proposal in step 8 shows each parent;
+   - **create** a new node in `hippo/nodes/` from `templates/node.md`, one idea per node, titled by the subject it settles, not its answer. When it belongs to an existing hub's topic (`hippo tree` lists the hubs), set its `parent` to that hub as a wikilink (`"[[hub-slug]]"`), or to several when it belongs to more than one; the proposal in step 8 shows each parent. Name the most specific hub that fits: a node under a sub-hub names the sub-hub, not the hubs above it at any level, since it reaches them through the sub-hub;
    - **promote** into a `hippo/core/` node: only when it is global, scores 8 or more, and either came up more than once (`seen_count`, or several items) or I stated it as a firm rule. A rule every session needs goes in `my-rules.md`, any other in the core node on its topic, and none in `index.md`;
    - **attach** to its project hub under `hippo/hubs/`, when its scope is that project. When the project has no hub yet, propose one in step 7, with the item waiting on it;
    - **discard**: a one-off, a duplicate that adds nothing, something the repo's own docs say, or a secret.
@@ -45,7 +45,7 @@ Consolidate my Hippo vault. `hippo` is the command the session-start block names
 
 6. **Re-check weak nodes.** Search the `confidence:` lines of the files in `hippo/nodes/` and `hippo/hubs/` for nodes at 4 or below. For each, plan to raise it with better evidence, leave it, or discard it.
 
-7. **Look for hubs.** Run `hippo tree`. Look for a topic that at least `hub_proposal_minimum_nodes` nodes (in `config/settings.json`), research topics included, share, where those nodes sit under no hub or only under a much broader one, and that is not listed in `archive/rejected-hubs.txt`. For each, propose one hub, either a new one or an existing node that the others elaborate, promoted to a hub. Name its title, its own `parent` (a wikilink) if it is a sub-hub, and the nodes it would gather.
+7. **Look for hubs.** Run `hippo tree`. Look for a topic that at least `hub_proposal_minimum_nodes` nodes (in `config/settings.json`), research topics included, share, where those nodes sit under no hub or only under a much broader one, and that is not listed in `archive/rejected-hubs.txt`. For each, propose one hub, either a new one or an existing node that the others elaborate, promoted to a hub. Name its title, its own `parent` (a wikilink) if it is a sub-hub, and the nodes it would gather, with any hub above it that each would drop from its `parent` list.
    Also include each project hub that step 5 found missing, whatever the node count.
 
 8. **Propose and wait.** Show me everything you plan as one numbered list, numbered straight through, before changing any of it:
@@ -70,10 +70,10 @@ Consolidate my Hippo vault. `hippo` is the command the session-start block names
    - **A new project hub**: write it in `hippo/hubs/` from `templates/project.md`, with the project's remote and folder name in `repo:`, then file the approved items waiting for it.
    - **A new hub**: write it in `hippo/hubs/` from `templates/hub.md`, `basis: inferred`, scored as the Score rules give an inference, with a reason naming how many nodes it gathers.
    - **A promoted node**: `git mv` it from `hippo/nodes/` to `hippo/hubs/` and set its `type` to `hub`; its slug, and so every link to it, stays the same, and its answer stays as a rule across the topic.
-   - Then add the hub to the `parent` list of each node it gathers, as a wikilink: `parent: ["[[hub-slug]]"]`, so Obsidian's graph draws it. A parent is not a change to a node's content: set `updated` to today and leave its author and `confidence` as they are.
+   - Then add the hub to the `parent` list of each node it gathers, as a wikilink: `parent: ["[[hub-slug]]"]`, so Obsidian's graph draws it. When the hub is a sub-hub, remove from that list any hub above it, at any level, since a node names only the most specific hub that fits (step 5). A parent is not a change to a node's content: set `updated` to today and leave its author and `confidence` as they are.
    - Append one line per hub proposal I turn down to `archive/rejected-hubs.txt`: `YYYY-MM-DD | <proposed hub slug> | <node slugs, comma-separated> | <reason I gave, or "turned down">`, so it is not proposed again.
 
-   Give a research topic each parent I approve from step 4 the same way, in its own frontmatter: a new report keeps them.
+   Give a research topic each parent I approve from step 4 the same way, in its own frontmatter and in place of any hub above it: a new report keeps them.
 
    Then delete the inbox files you filed or discarded, and each research notice step 4 reviewed, whether I approved its plan or not. The step is done when every number I approved is applied and the only items left in `inbox/` are refused discards, undecided pairs, and captures and notices that arrived after the proposal.
 
