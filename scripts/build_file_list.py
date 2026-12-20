@@ -55,6 +55,7 @@ KEPT_PATHS = [
     "inbox/",
     # This repository's own files.
     ".github/",
+    "CONTRIBUTING.md",
     "LICENSE",
     "README.md",
     "RELEASE_NOTES.md",
