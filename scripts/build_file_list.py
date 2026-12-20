@@ -60,6 +60,7 @@ KEPT_PATHS = [
     "README.md",
     "RELEASE_NOTES.md",
     "config/hippo-files.json",
+    "docs/",
     "scripts/",
 ]
 

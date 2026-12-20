@@ -1,5 +1,10 @@
 # Hippo
 
+<p align="center">
+  <img src="docs/images/vault-timelapse.svg" width="520" alt="A 3D graph of a Hippo vault growing node by node, with lines drawn between related nodes as they appear">
+</p>
+<p align="center"><sub>A real Hippo vault growing, in the order its nodes were added. Hubs are cyan, research topics pink, core nodes amber and other nodes violet.</sub></p>
+
 A personal knowledge vault for [Claude Code](https://code.claude.com). Hippo remembers your preferences, your decisions and what you have learned, so every session, in every project and on every machine, starts from what you already said.
 
 - **It captures as you work.** Correct Claude, or say "from now on…", and it saves that.
