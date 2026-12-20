@@ -48,12 +48,16 @@ A regular user has one copy of Hippo, their vault. As a contributor you have two
 - Develop only in the clone. Your vault is private and holds your own knowledge. A repository made from the template shares no history with this one, so it cannot open a pull request, and your captures and updates would mix with your change.
 - Never run `bootstrap.py` in the clone. Bootstrap points the `hippo` command and every harness you connect at the folder it runs in, so your sessions would stop using your vault.
 
-Before you open a pull request, run the tests and the lint in the clone. On Windows, use Git Bash, with `py -3` in place of `python3`.
+Before you open a pull request, run the tests, the release script tests, the file-list check and the lint in the clone. On Windows, use Git Bash, with `py -3` in place of `python3`.
 
 ```
 python3 -m unittest discover -s tests -t .
+python3 -m unittest discover -s scripts
+python3 scripts/build_file_list.py --names
 python3 bin/hippo.py lint
 ```
+
+The file-list check sees only files git tracks, so `git add` a new file before you run it.
 
 The tests work in temporary folders and never touch your vault or your Claude Code setup.
 
@@ -65,8 +69,8 @@ HIPPO_HOME=~/path/to/your-vault python3 bin/hippo.py search "<terms>"
 
 Stick to commands that only read, such as `search`, `tree`, `neighbors` and `lint`. A command that writes, such as `capture`, would commit your test into your vault.
 
-The checks on your pull request then run the same tests, a type check and the lint on Linux, macOS and Windows.
+The checks on your pull request then run the same commands, plus a type check, on Linux, macOS and Windows.
 
 ## Open the pull request
 
-Push your latest work with `git push`, then open a pull request into `jhigginsGH/hippo`'s `development` branch. Title it as a Conventional Commit, such as `fix(search): match plural words`, since the title becomes the commit the release notes are built from. A pull request with a single commit is squashed under that commit's message instead, so write it the same way. Leave `VERSION`, `RELEASE_NOTES.md` and `config/hippo-files.json` alone: only a release changes them. If you add a file outside the folders `scripts/build_file_list.py` already names in `SHIPPED_PATHS` or `KEPT_PATHS`, add it to one of them, so a release knows whether it reaches users' vaults; the checks fail until you do. Run `python3 scripts/build_file_list.py --names` to check before you push.
+Push your latest work with `git push`, then open a pull request into `jhigginsGH/hippo`'s `development` branch. Title it as a Conventional Commit, such as `fix(search): match plural words`, since the title becomes the commit the release notes are built from. A pull request with a single commit is squashed under that commit's message instead, so write it the same way. Leave `VERSION`, `RELEASE_NOTES.md` and `config/hippo-files.json` alone: only a release changes them. If you add a file outside the folders `scripts/build_file_list.py` already names in `SHIPPED_PATHS` or `KEPT_PATHS`, add it to one of them, so a release knows whether it reaches users' vaults; the checks fail until you do. The file-list check in [Test your change](#test-your-change) catches a file you missed.
