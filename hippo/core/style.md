@@ -15,4 +15,4 @@ scope: global
 
 # Writing style
 
-Nothing here yet. The README's interview prompt fills this in: how I like prose for people written. Read before writing docs, READMEs, commit messages and PR bodies.
+Nothing here yet. The README's interview prompt fills this in: how I like prose for people written. Loaded into every session.

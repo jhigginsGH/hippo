@@ -8,7 +8,8 @@ Hippo is your knowledge vault: markdown files, called **nodes**, about you, your
 
 **What runs on its own**
 
-- Every session loads Hippo's core rules (`hippo/core/index.md`), your own rules (`hippo/core/my-rules.md`, which win where the two differ) and your coding standards.
+- Every session loads Hippo's core rules (`hippo/core/index.md`), your own rules (`hippo/core/my-rules.md`, which win where the two differ), what you said about yourself (`me.md`), your writing style (`style.md`) and your coding standards (`coding-standards.md`).
+- Claude reads your workflow (`hippo/core/workflow.md`) before it first plans, commits or reviews work in a session, or chooses a skill.
 - When Claude Code launches or resumes a session, a "Hippo loaded" line names the vault, the project hub of the repo you're in (if it has one) and the inbox count. Except on a resume, Claude also gets that hub and the titles of the nodes under it at each session start.
 - On launch, the vault pulls any remote changes that fast-forward.
 - Claude captures what you correct or state, and pushes each capture to your vault.
@@ -198,8 +199,8 @@ Each time Claude Code launches or resumes a session, Hippo checks GitHub for a n
 | A hook says `hippo` or `hippo-run` is not found | Run `python3 bootstrap.py` in the vault. This happens on a machine with copied settings but no `hippo` command yet, or with settings from an older version. |
 | Hooks or `hippo` fail after a Python upgrade | Run `python3 bootstrap.py` in the vault. |
 | `hippo` is not found in a terminal | Run bootstrap, then open a new terminal. If its check says `hippo` is NOT on `PATH`, add `~/.local/bin` to `PATH` in your shell profile. |
-| "Hippo loaded" warns the core rules or coding standards aren't loading | Run `hippo context` to see which. For core rules, re-run `python3 bootstrap.py`; it repoints the import in `CLAUDE.md`, usually needed after a pull that moved vault folders. |
-| `hippo context` says only the coding standards aren't loading | Check that `hippo/core/index.md` still has the line `@coding-standards.md`, that `hippo/core/coding-standards.md` is UTF-8 text, and that `CLAUDE.md` reaches the core index within four imports. |
+| "Hippo loaded" warns that some of Hippo's core files aren't loading | Run `hippo context` to see which. For core rules, re-run `python3 bootstrap.py`; it repoints the import in `CLAUDE.md`, usually needed after a pull that moved vault folders. |
+| `hippo context` says one of your own core files isn't loading, such as the coding standards | Check that `hippo/core/index.md` still has the line it names, such as `@coding-standards.md`, that the file exists and is UTF-8 text, and that `CLAUDE.md` reaches the core index within four imports. |
 | `hippo sync` reports a conflict with remote commits | The vault is left as it was. Run `git pull --rebase`, fix the listed files, `git add` them, `git rebase --continue`, then `hippo sync`. |
 | `hippo sync` reports a conflict with your uncommitted edits | Fix the conflicts marked in the listed files, then `hippo sync`. Your edits are also kept in `git stash list`. |
 | `hippo sync` was skipped, or a capture was committed but not pushed | The vault is on a branch other than `main`. Merge it into `main`, check out `main`, and run `hippo sync`. |

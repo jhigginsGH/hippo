@@ -77,7 +77,7 @@ Consolidate my Hippo vault. `hippo` is the command the session-start block names
 
    Then delete the inbox files you filed or discarded, and each research notice step 4 reviewed, whether I approved its plan or not. The step is done when every number I approved is applied and the only items left in `inbox/` are refused discards, undecided pairs, and captures and notices that arrived after the proposal.
 
-10. **Check.** Run `hippo lint` and `hippo confidence --all`, fix what is mechanical (a broken link, a missing field, a score its evidence cannot support) anywhere but `hippo/core/index.md`, and run them again until only items you will list for me remain. If lint reports core over its line budget, propose which rarely used rules to move from `hippo/core/my-rules.md` into `hippo/nodes/`, and move them only when I agree.
+10. **Check.** Run `hippo lint` and `hippo confidence --all`, fix what is mechanical (a broken link, a missing field, a score its evidence cannot support) anywhere but `hippo/core/index.md`, and run them again until only items you will list for me remain. If lint reports core over its line budget, propose which rarely used rules to move from `my-rules.md`, `me.md` or `style.md` in `hippo/core/` into `hippo/nodes/`, and move them only when I agree.
 
 11. **Report and commit.** Show me:
    - what was applied, one line each, and what stayed in the inbox;

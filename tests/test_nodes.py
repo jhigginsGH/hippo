@@ -1146,7 +1146,7 @@ class LintTests(VaultTestCase):
         self.write_node("hippo/nodes/twin-b.md", {"title": "Use pnpm, not npm"}, "B.\n")
         secret_body = "key AKIA" + "ABCDEFGHIJKLMNOP\n"
         self.write_node("hippo/nodes/leaky.md", {"title": "Leaky"}, secret_body)
-        core_body = "rule\n" * 170
+        core_body = "rule\n" * 220
         self.write_node("hippo/core/index.md", {"title": "Core"}, core_body)
         result = self.run_cli("lint")
         self.assertNotEqual(result.exit_code, 0)

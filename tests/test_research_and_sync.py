@@ -1073,6 +1073,45 @@ class ContextTests(VaultTestCase):
         self.assertIn("Hippo coding standards are not loading", result.output)
         self.assertIn(self.standards.resolve().as_posix(), result.output)
 
+    def write_every_core_file(self) -> None:
+        """Give the vault each core file that sessions load, and an index importing them all."""
+        import_lines = ["# Hippo"]
+        for file_name, _description in hippo.IMPORTED_CORE_FILES:
+            (self.vault / "hippo" / "core" / file_name).write_text("# Mine\n", encoding="utf-8")
+            import_lines.append(f"@{file_name}")
+        self.core_index.write_text("\n".join(import_lines) + "\n", encoding="utf-8")
+
+    def test_each_imported_core_file_is_checked(self) -> None:
+        """Dropping any one import is reported, naming that file and no other."""
+        self.write_every_core_file()
+        result = self.run_cli("context", stdin_text=self.hook_input("resume", self.project))
+        self.assertNotIn("not loading", result.output)
+        full_index = self.core_index.read_text(encoding="utf-8")
+        for file_name, description in hippo.IMPORTED_CORE_FILES:
+            with self.subTest(file_name):
+                index_without_import = full_index.replace(f"@{file_name}\n", "")
+                self.core_index.write_text(index_without_import, encoding="utf-8")
+                result = self.run_cli("context", stdin_text=self.hook_input("resume", self.project))
+                self.assertIn(f"Hippo {description} are not loading", result.output)
+                self.assertIn(f"imports `@{file_name}`, that", result.output)
+
+    def test_missing_core_file_is_reported(self) -> None:
+        """A core file the index imports but the vault has lost is named."""
+        self.write_every_core_file()
+        style_file = self.vault / "hippo" / "core" / "style.md"
+        style_file.unlink()
+        result = self.run_cli("context", stdin_text=self.hook_input("resume", self.project))
+        self.assertIn("Hippo writing style rules are not loading", result.output)
+        self.assertIn(style_file.resolve().as_posix(), result.output)
+
+    def test_several_unloaded_core_files_are_listed_together(self) -> None:
+        """An index that imports nothing gives one warning naming every file."""
+        self.write_every_core_file()
+        self.core_index.write_text("# Hippo\n", encoding="utf-8")
+        result = self.run_cli("context", stdin_text=self.hook_input("resume", self.project))
+        expected_text = "Hippo personal rules, personal details, writing style rules and coding standards are not loading"
+        self.assertIn(expected_text, result.output)
+
     def test_missing_claude_md_is_reported(self) -> None:
         """With no CLAUDE.md at all, nothing loads the core rules, and the block says so."""
         self.claude_md.unlink()
