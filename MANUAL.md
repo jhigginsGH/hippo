@@ -181,7 +181,7 @@ Bootstrap asks which agent harnesses to connect, then ends with a check. Fix any
 
 When a new version is out, the "Hippo loaded" line says so. Run `/hippo-update` to install it. It updates Hippo's own files, commits and pushes the change, and then shows you the release notes. It doesn't stop to ask you anything, unless commit rules in your own `CLAUDE.md` call for it. If the install fails, it puts the old version back.
 
-An update never touches your nodes, inbox or archive, or the settings files in `config/my-settings/`. It does replace changes you made to Hippo's other files, including the rest of `config/`, whenever the new version changes the same file. The report names each one, and git history keeps your version.
+An update never touches your nodes, inbox or archive, or the settings files in `config/my-settings/`. It does replace changes you made to Hippo's other files, including the rest of `config/`, whenever the new version changes the same file. The report names each one, and git history keeps your version. The one exception is a `.gitignore` you edited: it keeps your lines, so files you keep out of git are never committed, and the update adds back any line of Hippo's that is missing, above yours. A `.gitignore` you deleted comes back too.
 
 Update on one machine, then pull the vault and re-run bootstrap on the others.
 

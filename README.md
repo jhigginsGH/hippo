@@ -298,7 +298,7 @@ Your vault goes only to your own repository, so keep it private. What Claude rea
 
 ## Updates
 
-When a new version is out, the line that starts each session says so. Run `/hippo-update` to install it and see what changed. It replaces the Hippo files the new version changes, even ones you edited, and leaves your nodes and the settings in `config/my-settings/` alone. Run it on one machine only. On your other machines, pull the vault and run `bootstrap.py` again. [The releases page](https://github.com/jhigginsGH/hippo/releases) lists every version.
+When a new version is out, the line that starts each session says so. Run `/hippo-update` to install it and see what changed. It replaces the Hippo files the new version changes, even ones you edited, and leaves your nodes and the settings in `config/my-settings/` alone. A `.gitignore` you edited keeps your lines and gets any of Hippo's that are missing. Run it on one machine only. On your other machines, pull the vault and run `bootstrap.py` again. [The releases page](https://github.com/jhigginsGH/hippo/releases) lists every version.
 
 ## Using it on another machine
 
