@@ -62,7 +62,7 @@ A node at confidence 5 or below is a lead, not a fact: Claude says so and checks
 Ingest turns the inbox into lasting knowledge. Only you can start it. It:
 
 1. Syncs the vault and collects this machine's Claude Code auto memory as captures.
-2. Plans what to do with each capture: merge into a node, add a new node or an item on a project hub, promote a firm global rule to your core rules, or discard it.
+2. Plans what to do with each capture: merge into a node, add a new node or an item on a project hub, promote a firm global rule to the core file on its topic, or discard it.
 3. Files new research under its hubs and links it to related nodes.
 4. Re-checks low-confidence nodes and suggests hubs for topics that 3 or more nodes share.
 5. Shows the whole plan as one numbered list and waits.

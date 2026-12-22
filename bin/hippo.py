@@ -48,7 +48,7 @@ JsonValue = Union[str, int, float, bool, None, List["JsonValue"], Dict[str, "Jso
 Meta = Dict[str, JsonValue]
 AnswerChange = Literal["reverses", "restates", ""]
 # How the vault's copy of one of Hippo's files compares with the installed version's.
-VaultCopy = Literal["as installed", "edited", "deleted"]
+VaultCopy = Literal["as installed", "edited", "deleted", "new"]
 
 # The knowledge in active use lives under one folder, apart from the inbox, archive and tooling.
 KNOWLEDGE_ROOT = "hippo"
@@ -6114,7 +6114,7 @@ class FileChange:
     """One of Hippo's files that an update writes or removes."""
 
     path_text: str
-    # The vault's copy before the update. A file the installed version never had counts as as installed.
+    # The vault's copy before the update, or "new" for a file the installed version did not have.
     vault_copy: VaultCopy
 
 
@@ -6430,8 +6430,10 @@ def merge_ignore_file(my_content: bytes, new_content: bytes) -> bytes:
         return my_content
     line_ending = "\r\n" if b"\r\n" in my_content else "\n"
     added_text = line_ending.join(added_lines) + line_ending
+    added_content = added_text.encode("utf-8")
     # Git skips a byte order mark only at the very start, so it must not end up in the middle.
-    return added_text.encode("utf-8") + my_content.removeprefix(codecs.BOM_UTF8)
+    my_content_without_mark = my_content.removeprefix(codecs.BOM_UTF8)
+    return added_content + my_content_without_mark
 
 
 def file_in_place_of_folder(vault: Path, path_text: str) -> str:
@@ -6465,9 +6467,10 @@ def compare_vault_copy(hash_now: str, installed_hash: str) -> VaultCopy:
             string when it had no such file.
 
     Returns:
-        How the vault's copy differs, if it does.
+        How the vault's copy compares.
     """
-    # Equal when the file is as installed, or when it is missing and was never installed.
+    if installed_hash == "":
+        return "new"
     if hash_now == installed_hash:
         return "as installed"
     if hash_now == "":
