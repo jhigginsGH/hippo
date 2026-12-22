@@ -30,12 +30,6 @@
       "Bash(hippo *)",
       "Read({vault}/**)",
       "Read({config}/projects/*/memory/**)"
-    ],
-    "ask": [
-      "Bash(hippo update)",
-      "Bash(hippo update *)",
-      "Bash(*/hippo update)",
-      "Bash(*/hippo update *)"
     ]
   }
 }

@@ -63,6 +63,10 @@ VAULT_FOLDERS = [
     "templates",
     "config",
 ]
+# Settings that belong to the user, one file each. An update adds a missing file and never replaces one.
+MY_SETTINGS_FOLDER = "config/my-settings"
+UPDATE_CHECK_SETTING_PATH = f"{MY_SETTINGS_FOLDER}/update-check.json"
+EXCLUDED_PROJECTS_SETTING_PATH = f"{MY_SETTINGS_FOLDER}/transcript-scan-excluded-projects.json"
 # Saved research leaves a notice here, one per topic, so ingest files the topic under hubs and links it.
 RESEARCH_NOTICE_FOLDER = "inbox/research"
 RESEARCH_NOTICE_TYPE = "research-notice"
@@ -205,9 +209,7 @@ def default_settings() -> Meta:
         "pull_timeout_seconds": 4,
         "search_result_limit": 8,
         "transcript_scan_days": 30,
-        "transcript_scan_excluded_projects": [],
         "hub_proposal_minimum_nodes": 3,
-        "update_check": True,
     }
 
 
@@ -267,6 +269,83 @@ def load_config(vault: Path, file_name: str, defaults: Meta) -> Meta:
         else:
             merged[key] = file_value
     return merged
+
+
+def read_my_setting(vault: Path, setting_path: str, key: str) -> Optional[JsonValue]:
+    """Read a setting that belongs to the user, kept in a file of its own that updates never replace.
+
+    Args:
+        vault: The vault root.
+        setting_path: The file's path inside the vault.
+        key: The one setting the file holds.
+
+    Returns:
+        The setting, or None when the file does not exist.
+
+    Raises:
+        HippoError: When the file exists but the setting cannot be read from
+            it, so a typing mistake never passes for the default.
+    """
+    try:
+        # utf-8-sig also reads files that Windows tools start with a byte order mark.
+        file_text = (vault / setting_path).read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError) as error:
+        raise HippoError(f"could not read {setting_path}: {error}") from error
+    file_values = parse_json_object(file_text)
+    setting = file_values.get(key)
+    if setting is None:
+        raise HippoError(f"{setting_path} does not hold a JSON object with a value for {key}")
+    return setting
+
+
+def is_update_check_on(vault: Path) -> bool:
+    """Tell whether session start may look for a new version of Hippo.
+
+    Args:
+        vault: The vault root.
+
+    Returns:
+        True unless the user turned the check off.
+
+    Raises:
+        HippoError: When the setting's file is not readable as true or false.
+    """
+    setting = read_my_setting(vault, UPDATE_CHECK_SETTING_PATH, "update_check")
+    if setting is None:
+        return True
+    if not isinstance(setting, bool):
+        raise HippoError(f"update_check in {UPDATE_CHECK_SETTING_PATH} must be true or false")
+    return setting
+
+
+def excluded_project_names(vault: Path) -> List[str]:
+    """List the projects whose session transcripts must never be scanned.
+
+    Args:
+        vault: The vault root.
+
+    Returns:
+        The projects' folder names, casefolded.
+
+    Raises:
+        HippoError: When the setting's file is not readable as a list of
+            names, since scanning anyway could read an excluded project.
+    """
+    key = "transcript_scan_excluded_projects"
+    setting = read_my_setting(vault, EXCLUDED_PROJECTS_SETTING_PATH, key)
+    excluded_names: List[str] = []
+    if setting is None:
+        return excluded_names
+    list_problem = f"{key} in {EXCLUDED_PROJECTS_SETTING_PATH} must be a list of project folder names"
+    if not isinstance(setting, list):
+        raise HippoError(list_problem)
+    for project_name in setting:
+        if not isinstance(project_name, str):
+            raise HippoError(list_problem)
+        excluded_names.append(project_name.casefold())
+    return excluded_names
 
 
 def as_integer(candidate: JsonValue) -> Optional[int]:
@@ -5708,7 +5787,7 @@ def run_session_start(vault: Path, hook_input: Meta, harness: Harness) -> Sessio
     if is_run_by_hook and source in NOTICE_SOURCES:
         has_loading_warning = loading_warning != ""
         notice = session_start_notice(vault, hub, inbox.item_count, has_loading_warning)
-        new_version_notice = update_notice(vault, settings)
+        new_version_notice = update_notice(vault)
         if new_version_notice:
             notice += f" {new_version_notice}"
     return SessionStart(context_lines=context_lines, notice=notice)
@@ -5912,7 +5991,6 @@ FILE_LIST_PATH = "config/hippo-files.json"
 HIPPO_RULES_PATH = f"{CORE_FOLDER}/index.md"
 PROTECTED_FOLDERS = [KNOWLEDGE_ROOT, "inbox", "archive"]
 UPDATE_CHECK_FILE_NAME = "hippo-update-check.json"
-UPDATE_FOLDER_NAME = "hippo-update"
 VERSION_PATTERN = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 DOWNLOAD_TIMEOUT_SECONDS = 15
 # Session start waits on the version lookup, so it gives up much sooner than a download.
@@ -5943,14 +6021,18 @@ class ReleasePackage:
 class UpdatePlan:
     """What an update does to each of Hippo's own files that differs from the new version."""
 
-    replaced_paths: List[str]
+    # Files to write, whether they are as installed, edited, deleted or new.
+    written_paths: List[str]
+    # Files the new version no longer has, edited or not.
     removed_paths: List[str]
-    # Files edited in this vault that the new version also changes.
-    paths_to_merge: List[str]
-    # Files edited in this vault that the new version no longer has.
-    edited_paths_no_longer_shipped: List[str]
-    # Files deleted from this vault that the new version changes.
-    deleted_paths: List[str]
+    # Those of the written files that were edited in this vault.
+    overwritten_edits: List[str]
+    # Those of the written files that were deleted from this vault.
+    restored_paths: List[str]
+    # Those of the removed files that were edited in this vault.
+    removed_edits: List[str]
+    # The user's own files, each where the new version needs to put a file or folder.
+    blocking_paths: List[str]
 
 
 def parse_version(version_text: str) -> Optional[Version]:
@@ -6189,10 +6271,48 @@ def current_hash(vault: Path, path_text: str) -> str:
     return file_hash(vault_file.read_bytes())
 
 
-def plan_update(vault: Path, new_files: Dict[str, bytes], installed_hashes: Dict[str, str]) -> UpdatePlan:
-    """Work out what each of Hippo's files needs, sparing the ones edited or deleted in this vault.
+def is_my_setting(path_text: str) -> bool:
+    """Tell whether a path is one of the user's own settings files.
 
-    VERSION is left out, since it is written last, once everything else is in place.
+    The whole folder counts, so this version already protects settings that later versions add.
+
+    Args:
+        path_text: The path inside the vault, with forward slashes.
+
+    Returns:
+        True for a path inside MY_SETTINGS_FOLDER.
+    """
+    # Some filesystems ignore case, so another spelling can name the same file.
+    return path_text.lower().startswith(f"{MY_SETTINGS_FOLDER}/")
+
+
+def file_in_place_of_folder(vault: Path, path_text: str) -> str:
+    """Find a file standing where a path needs a folder.
+
+    Args:
+        vault: The vault root.
+        path_text: The path inside the vault, with forward slashes.
+
+    Returns:
+        The file's path inside the vault, or an empty string when every
+        folder above the path exists or can be created.
+    """
+    folder_names_above = path_text.split("/")[:-1]
+    folder_text = ""
+    for folder_name in folder_names_above:
+        folder_text = f"{folder_text}/{folder_name}" if folder_text else folder_name
+        folder = vault / folder_text
+        if folder.exists() and not folder.is_dir():
+            return folder_text
+    return ""
+
+
+def plan_update(vault: Path, new_files: Dict[str, bytes], installed_hashes: Dict[str, str]) -> UpdatePlan:
+    """Work out what each of Hippo's files needs to match the new version.
+
+    The user's settings files are only added when missing, never replaced or
+    removed. VERSION is left out, since it is written last, once everything
+    else is in place.
 
     Args:
         vault: The vault root.
@@ -6202,31 +6322,46 @@ def plan_update(vault: Path, new_files: Dict[str, bytes], installed_hashes: Dict
     Returns:
         The plan.
     """
-    plan = UpdatePlan(replaced_paths=[], removed_paths=[], paths_to_merge=[], edited_paths_no_longer_shipped=[], deleted_paths=[])
+    plan = UpdatePlan(
+        written_paths=[], removed_paths=[], overwritten_edits=[], restored_paths=[], removed_edits=[], blocking_paths=[]
+    )
     for path_text, content in sorted(new_files.items()):
         if path_text == VERSION_FILE_NAME:
             continue
         hash_now = current_hash(vault, path_text)
         new_hash = file_hash(content)
         installed_hash = installed_hashes.get(path_text, "")
-        # A file the release did not change stays as it is here, edited, deleted or neither.
-        if new_hash in (hash_now, installed_hash):
+        is_present = (vault / path_text).exists()
+        if is_my_setting(path_text):
+            # Added whenever it is missing, whether or not the release changed it.
+            is_left_alone = is_present
+        else:
+            # A file the release did not change stays as it is here, edited, deleted or neither.
+            is_left_alone = new_hash in (hash_now, installed_hash)
+        if is_left_alone:
             continue
+        blocking_file = file_in_place_of_folder(vault, path_text)
+        if blocking_file == "" and is_present and installed_hash == "":
+            blocking_file = path_text
+        if blocking_file != "":
+            if blocking_file not in plan.blocking_paths:
+                plan.blocking_paths.append(blocking_file)
+            continue
+        plan.written_paths.append(path_text)
         # Equal when the file is as installed, or when it is missing and was never installed.
         if hash_now == installed_hash:
-            plan.replaced_paths.append(path_text)
-        elif hash_now == "":
-            plan.deleted_paths.append(path_text)
+            continue
+        if hash_now == "":
+            plan.restored_paths.append(path_text)
         else:
-            plan.paths_to_merge.append(path_text)
+            plan.overwritten_edits.append(path_text)
     for path_text, installed_hash in sorted(installed_hashes.items()):
         hash_now = current_hash(vault, path_text)
-        if path_text in new_files or hash_now == "":
+        if path_text in new_files or hash_now == "" or is_my_setting(path_text):
             continue
-        if hash_now == installed_hash:
-            plan.removed_paths.append(path_text)
-        else:
-            plan.edited_paths_no_longer_shipped.append(path_text)
+        plan.removed_paths.append(path_text)
+        if hash_now != installed_hash:
+            plan.removed_edits.append(path_text)
     return plan
 
 
@@ -6258,27 +6393,31 @@ def write_bytes(target_file: Path, content: bytes) -> None:
     target_file.write_bytes(content)
 
 
-def print_edited_files(plan: UpdatePlan, new_versions_folder: Path) -> None:
-    """Print the files the update left alone because they were edited or deleted in this vault.
+def print_paths(heading: str, path_texts: Sequence[str]) -> None:
+    """Print a list of files under a heading, or nothing when the list is empty.
+
+    Args:
+        heading: What the files have in common.
+        path_texts: The files.
+    """
+    if not path_texts:
+        return
+    print(heading)
+    for path_text in path_texts:
+        print(f"  {path_text}")
+
+
+def print_undone_edits(plan: UpdatePlan) -> None:
+    """Print the files whose edit or deletion in this vault the update undid.
 
     Args:
         plan: The update plan.
-        new_versions_folder: Where the new versions of those files are.
     """
-    if plan.paths_to_merge:
-        print("Edited in this vault, so not replaced. Merge each with its new version:")
-    for path_text in plan.paths_to_merge:
-        new_version_file = new_versions_folder / path_text
-        print(f"  {path_text}  new version: {new_version_file.as_posix()}")
-    if plan.edited_paths_no_longer_shipped:
-        print("Edited in this vault, and no longer part of Hippo. Keep or delete each:")
-    for path_text in plan.edited_paths_no_longer_shipped:
-        print(f"  {path_text}")
-    if plan.deleted_paths:
-        print("Deleted from this vault, but changed in the new version. Restore each or leave it out:")
-    for path_text in plan.deleted_paths:
-        new_version_file = new_versions_folder / path_text
-        print(f"  {path_text}  new version: {new_version_file.as_posix()}")
+    print_paths("Edited in this vault, and replaced. Git history has your version:", plan.overwritten_edits)
+    print_paths(
+        "Edited in this vault, and removed as no longer part of Hippo. Git history has your version:", plan.removed_edits
+    )
+    print_paths("Deleted from this vault, and restored:", plan.restored_paths)
 
 
 def apply_update(vault: Path, release: Release, package: ReleasePackage) -> None:
@@ -6290,11 +6429,12 @@ def apply_update(vault: Path, release: Release, package: ReleasePackage) -> None
         package: Its files.
 
     Raises:
-        HippoError: When the vault has no usable git folder, the update would
-            leave the vault, or a file cannot be written.
+        HippoError: When the vault has no usable git folder, a file of the
+            user's is in the way, the update would leave the vault, or a file
+            cannot be written.
     """
-    update_folder = machine_file_path(vault, UPDATE_FOLDER_NAME)
-    if update_folder is None:
+    # Git history is what keeps the edits an update replaces.
+    if git_folder(vault) is None:
         raise HippoError(f"{vault} is not a git repository, so nothing was updated")
     version_content = package.files.get(VERSION_FILE_NAME, b"")
     version_text = version_content.decode("utf-8", errors="replace")
@@ -6303,14 +6443,15 @@ def apply_update(vault: Path, release: Release, package: ReleasePackage) -> None
     installed_list = (vault / FILE_LIST_PATH).read_bytes()
     installed_hashes = parse_file_list(installed_list)
     plan = plan_update(vault, package.files, installed_hashes)
-    written_paths = plan.replaced_paths + plan.removed_paths + [FILE_LIST_PATH, VERSION_FILE_NAME]
-    require_inside_vault(vault, written_paths)
+    if plan.blocking_paths:
+        blocking_text = ", ".join(plan.blocking_paths)
+        raise HippoError(
+            f"the new version needs paths where you have your own files, so nothing was updated; move or rename yours first: {blocking_text}"
+        )
+    changed_paths = plan.written_paths + plan.removed_paths + [FILE_LIST_PATH, VERSION_FILE_NAME]
+    require_inside_vault(vault, changed_paths)
     try:
-        if update_folder.exists():
-            shutil.rmtree(update_folder)
-        for path_text in plan.paths_to_merge + plan.deleted_paths:
-            write_bytes(update_folder / path_text, package.files[path_text])
-        for path_text in plan.replaced_paths:
+        for path_text in plan.written_paths:
             write_bytes(vault / path_text, package.files[path_text])
             print(f"updated  {path_text}")
         for path_text in plan.removed_paths:
@@ -6323,12 +6464,24 @@ def apply_update(vault: Path, release: Release, package: ReleasePackage) -> None
         raise HippoError(
             f"the update stopped partway: {error}; undo it with `git checkout -- .` and `git clean -fd` in the vault, then update again"
         ) from error
-    print_edited_files(plan, update_folder)
+    print_undone_edits(plan)
     print(f"Hippo's files are now at {release.version}. Nothing is committed yet.")
 
 
+def print_release_notes(release: Release) -> None:
+    """Print a release's notes and where to read every other version's.
+
+    Args:
+        release: The release.
+    """
+    print()
+    print(release.notes or "No release notes.")
+    print()
+    print(f"Notes for every version: {RELEASES_PAGE_URL}")
+
+
 def command_update(vault: Path, arguments: argparse.Namespace) -> int:
-    """Show the newest version's notes and, unless only checking, install it.
+    """Install the newest version unless only checking, then show its notes.
 
     Args:
         vault: The vault root.
@@ -6350,11 +6503,8 @@ def command_update(vault: Path, arguments: argparse.Namespace) -> int:
         print(f"Hippo {current_version} is up to date.")
         return 0
     print(f"Hippo {release.version} is available. This vault has {current_version}.")
-    print()
-    print(release.notes or "No release notes.")
-    print()
-    print(f"Notes for every version: {RELEASES_PAGE_URL}")
     if arguments.check:
+        print_release_notes(release)
         return 0
     if has_uncommitted_changes(vault):
         raise HippoError("the vault has uncommitted changes; commit or set them aside, then update again")
@@ -6362,6 +6512,7 @@ def command_update(vault: Path, arguments: argparse.Namespace) -> int:
     package_bytes = download(release.package_url)
     package = read_release_package(package_bytes)
     apply_update(vault, release, package)
+    print_release_notes(release)
     return 0
 
 
@@ -6426,7 +6577,7 @@ def latest_release_by_deadline(deadline_seconds: float) -> Optional[Release]:
     return found_releases[0]
 
 
-def update_notice(vault: Path, settings: Meta) -> str:
+def update_notice(vault: Path) -> str:
     """Write the notice that a new version is out, looking for one at every session start.
 
     The lookup runs while the session starts, so the session that finds a
@@ -6436,12 +6587,19 @@ def update_notice(vault: Path, settings: Meta) -> str:
 
     Args:
         vault: The vault root.
-        settings: The loaded settings; `update_check` set to false turns this off.
 
     Returns:
-        The notice, or an empty string when there is nothing to say.
+        The notice, or an empty string when there is nothing to say or the
+        user turned the check off.
     """
-    if settings.get("update_check") is False or not is_template_vault(vault):
+    if not is_template_vault(vault):
+        return ""
+    try:
+        is_check_on = is_update_check_on(vault)
+    except HippoError as error:
+        # The file is only ever edited to turn the check off, so say what is wrong and stay off the network.
+        return f"Hippo did not look for a new version: {error}."
+    if not is_check_on:
         return ""
     last_check = read_update_check(vault)
     latest_version = meta_text(last_check, "latest_version")
@@ -6562,26 +6720,6 @@ def last_ingest_date(vault: Path) -> str:
         has never been consolidated.
     """
     return last_ingest_commit_field(vault, "%cs")
-
-
-def config_text_list(config: Meta, key: str) -> List[str]:
-    """Read a list-of-text setting, tolerating a missing or mistyped value.
-
-    Args:
-        config: The loaded configuration.
-        key: The setting name.
-
-    Returns:
-        The text entries of the list; anything else in it is left out.
-    """
-    setting = config.get(key)
-    text_entries: List[str] = []
-    if not isinstance(setting, list):
-        return text_entries
-    for entry in setting:
-        if isinstance(entry, str):
-            text_entries.append(entry)
-    return text_entries
 
 
 def command_auto_memory(vault: Path, arguments: argparse.Namespace) -> int:
@@ -6972,9 +7110,7 @@ def command_transcript_scan(vault: Path, arguments: argparse.Namespace) -> int:
         return record_transcript_mark(vault, arguments.mark_scanned)
     settings = load_config(vault, "settings.json", default_settings())
     window = transcript_window(vault, settings, arguments.days)
-    excluded_names: List[str] = []
-    for excluded_project in config_text_list(settings, "transcript_scan_excluded_projects"):
-        excluded_names.append(excluded_project.casefold())
+    excluded_names = excluded_project_names(vault)
     scan_result = TranscriptScanResult(candidates=[], withheld_count=0)
     for harness in all_harnesses():
         for transcript_path in harness.transcript_files():
@@ -7073,7 +7209,7 @@ def build_parser() -> argparse.ArgumentParser:
         # Hooks written before --harness existed were all Claude Code's.
         hook_parser.add_argument("--harness", choices=harness_names, default="claude", help="the harness whose hook runs this")
     subparsers.add_parser("sync", help="pull with a rebase, then push")
-    update_parser = subparsers.add_parser("update", help="install the newest version of Hippo in this vault")
+    update_parser = subparsers.add_parser("update", help="install the newest version of Hippo in this vault, replacing any edited file it changes")
     update_parser.add_argument("--check", action="store_true", help="show the newest version's notes without installing it")
     subparsers.add_parser("auto-memory", help="list the memory files each harness keeps on this machine")
     transcript_scan_parser = subparsers.add_parser(

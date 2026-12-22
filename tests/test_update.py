@@ -192,48 +192,109 @@ class UpdateTests(UpdateTestCase):
         self.assertEqual(self.read(hippo.FILE_LIST_PATH), self.file_list(self.new_files))
         self.assertNotEqual(self.git(self.vault, "status", "--porcelain"), "")
 
-    def test_edited_file_is_kept_and_its_new_version_set_aside(self) -> None:
-        """A file edited here that the release also changes is left to merge."""
+    def test_edited_file_is_replaced_and_named(self) -> None:
+        """A file edited here that the release also changes is brought to the new version."""
         hippo.write_bytes(self.vault / "bin/tool.py", b"my tool\n")
         self.commit_all()
         result = self.run_update()
         self.assertEqual(result.exit_code, 0, result.errors)
-        self.assertEqual(self.read("bin/tool.py"), b"my tool\n")
-        self.assertIn("bin/tool.py  new version:", result.output)
-        self.assertEqual(self.read(".git/hippo-update/bin/tool.py"), b"new tool\n")
+        self.assertEqual(self.read("bin/tool.py"), b"new tool\n")
+        self.assertIn("Edited in this vault, and replaced. Git history has your version:\n  bin/tool.py", result.output)
+
+    def test_edited_shared_settings_are_replaced(self) -> None:
+        """The settings outside `config/my-settings` are Hippo's own."""
+        hippo.write_bytes(self.vault / "config/settings.json", b'{"search_result_limit": 3}\n')
+        self.commit_all()
+        self.new_files["config/settings.json"] = b'{"search_result_limit": 9}\n'
+        self.run_update()
+        self.assertEqual(self.read("config/settings.json"), b'{"search_result_limit": 9}\n')
+
+    def test_my_settings_are_added_but_never_replaced_or_removed(self) -> None:
+        """A settings file of mine survives a release that changes, first adds or drops it."""
+        changed_path = "config/my-settings/changed.json"
+        dropped_path = "config/my-settings/dropped.json"
+        taken_path = "config/my-settings/taken.json"
+        added_path = "config/my-settings/added.json"
+        shipped_files = dict(self.installed_files)
+        shipped_files[changed_path] = b"{}\n"
+        shipped_files[dropped_path] = b"{}\n"
+        hippo.write_bytes(self.vault / hippo.FILE_LIST_PATH, self.file_list(shipped_files))
+        # Still as shipped, so only the folder's rule protects it.
+        hippo.write_bytes(self.vault / changed_path, b"{}\n")
+        hippo.write_bytes(self.vault / dropped_path, b"{}\n")
+        hippo.write_bytes(self.vault / taken_path, b"mine\n")
+        self.commit_all()
+        for path_text in [changed_path, taken_path, added_path]:
+            self.new_files[path_text] = b"new default\n"
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 0, result.errors)
+        self.assertEqual(self.read(changed_path), b"{}\n")
+        self.assertEqual(self.read(dropped_path), b"{}\n")
+        self.assertEqual(self.read(taken_path), b"mine\n")
+        self.assertEqual(self.read(added_path), b"new default\n")
+
+    def test_notes_come_after_the_install(self) -> None:
+        """The release notes are the last thing an update prints."""
+        result = self.run_update()
+        self.assertLess(result.output.index("are now at 1.1.0"), result.output.index("Adds a thing."))
 
     def test_edited_file_the_release_leaves_alone_is_not_mentioned(self) -> None:
-        """An edit needs no merge when the release has nothing new for the file."""
-        hippo.write_bytes(self.vault / "config/settings.json", b'{"update_check": false}\n')
+        """An edit stays when the release has nothing new for the file."""
+        hippo.write_bytes(self.vault / "config/settings.json", b'{"search_result_limit": 3}\n')
         self.commit_all()
         result = self.run_update()
-        self.assertEqual(self.read("config/settings.json"), b'{"update_check": false}\n')
+        self.assertEqual(self.read("config/settings.json"), b'{"search_result_limit": 3}\n')
         self.assertNotIn("config/settings.json", result.output)
 
-    def test_edited_file_the_release_drops_is_kept(self) -> None:
-        """A dropped file is deleted only when it was not edited."""
+    def test_edited_file_the_release_drops_is_removed_and_named(self) -> None:
+        """A dropped file goes even when it was edited."""
         hippo.write_bytes(self.vault / "bin/retired.py", b"mine\n")
         self.commit_all()
         result = self.run_update()
-        self.assertEqual(self.read("bin/retired.py"), b"mine\n")
-        self.assertIn("no longer part of Hippo", result.output)
+        self.assertFalse((self.vault / "bin/retired.py").exists())
+        self.assertIn("removed as no longer part of Hippo. Git history has your version:\n  bin/retired.py", result.output)
 
-    def test_file_of_mine_at_a_new_path_is_kept(self) -> None:
-        """A release adding a file where one of mine is does not overwrite it."""
+    def test_file_of_mine_at_a_new_path_stops_the_update(self) -> None:
+        """A release adding a file where one of mine is changes nothing."""
         hippo.write_bytes(self.vault / "bin/added.py", b"mine\n")
         self.commit_all()
-        self.run_update()
-        self.assertEqual(self.read("bin/added.py"), b"mine\n")
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("bin/added.py", result.errors)
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
 
-    def test_deleted_file_is_not_brought_back(self) -> None:
-        """A Hippo file deleted here stays deleted, and is listed only when the release changes it."""
+    def test_file_of_mine_where_a_folder_is_needed_stops_the_update(self) -> None:
+        """A file of mine standing in for a new folder is found before anything is written."""
+        hippo.write_bytes(self.vault / "extras", b"mine\n")
+        self.commit_all()
+        self.new_files["extras/added.py"] = b"added\n"
+        self.new_files["extras/deeper/added.py"] = b"added\n"
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("rename yours first: extras\n", result.errors)
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+
+    def test_deleted_setting_of_mine_is_restored_and_named(self) -> None:
+        """A settings file I deleted comes back with its default, even when the release did not change it."""
+        setting_path = "config/my-settings/shipped.json"
+        self.new_files[setting_path] = b"{}\n"
+        shipped_files = dict(self.installed_files)
+        shipped_files[setting_path] = b"{}\n"
+        hippo.write_bytes(self.vault / hippo.FILE_LIST_PATH, self.file_list(shipped_files))
+        self.commit_all()
+        result = self.run_update()
+        self.assertEqual(self.read(setting_path), b"{}\n")
+        self.assertIn(f"Deleted from this vault, and restored:\n  {setting_path}", result.output)
+
+    def test_deleted_file_is_restored_when_the_release_changes_it(self) -> None:
+        """A Hippo file deleted here comes back with a change to it, and otherwise stays deleted."""
         (self.vault / "bin/tool.py").unlink()
         (self.vault / "config/settings.json").unlink()
         self.commit_all()
         result = self.run_update()
-        self.assertFalse((self.vault / "bin/tool.py").exists())
+        self.assertEqual(self.read("bin/tool.py"), b"new tool\n")
         self.assertFalse((self.vault / "config/settings.json").exists())
-        self.assertIn("bin/tool.py  new version:", result.output)
+        self.assertIn("Deleted from this vault, and restored:\n  bin/tool.py", result.output)
         self.assertNotIn("config/settings.json", result.output)
 
     def test_update_that_stops_partway_is_not_reported_as_installed(self) -> None:
@@ -387,8 +448,7 @@ class UpdateNoticeTests(UpdateTestCase):
         Returns:
             The notice, or an empty string.
         """
-        settings = hippo.load_config(self.vault, "settings.json", hippo.default_settings())
-        notice = hippo.update_notice(self.vault, settings)
+        notice = hippo.update_notice(self.vault)
         self.assertIsInstance(notice, str)
         return str(notice)
 
@@ -475,9 +535,24 @@ class UpdateNoticeTests(UpdateTestCase):
     def test_setting_turns_it_off(self) -> None:
         """`update_check` set to false stops the lookup and the notice."""
         self.find_release("1.1.0")
-        hippo.write_bytes(self.vault / "config/settings.json", b'{"update_check": false}\n')
+        hippo.write_bytes(self.vault / "config/my-settings/update-check.json", b'{"update_check": false}\n')
         self.assertEqual(self.notice(), "")
         self.assertEqual(self.server.lookup_count(), 0)
+
+    def test_unreadable_setting_is_mentioned_and_never_looks(self) -> None:
+        """A typing mistake while turning the check off does not leave it on, nor fail session start."""
+        self.find_release("1.1.0")
+        for broken_text in [b"{update_check: false}", b'{"update_check": "false"}', b"\xff\xfe{\x00"]:
+            with self.subTest(broken_text):
+                hippo.write_bytes(self.vault / "config/my-settings/update-check.json", broken_text)
+                self.assertIn("update-check.json", self.notice())
+                self.assertEqual(self.server.lookup_count(), 0)
+
+    def test_setting_with_a_byte_order_mark_is_read(self) -> None:
+        """Windows tools may start the file with a byte order mark."""
+        self.find_release("1.1.0")
+        hippo.write_bytes(self.vault / "config/my-settings/update-check.json", b'\xef\xbb\xbf{"update_check": false}')
+        self.assertEqual(self.notice(), "")
 
     def test_vault_not_made_from_the_template_never_looks(self) -> None:
         """Hippo's source vault has nothing to update from."""

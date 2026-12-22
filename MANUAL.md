@@ -69,7 +69,7 @@ Ingest turns the inbox into lasting knowledge. Only you can start it. It:
 
 Answer the plan with "all", "none", the numbers to apply, or numbers with edits. A capture you turn down, or leave out of your answer, is discarded and not offered again. A proposed discard you refuse, and a conflict you leave undecided, stay in the inbox.
 
-`/hippo-ingest --scan-transcripts` also looks through your recent sessions for corrections that were never captured, and asks which to keep.
+`/hippo-ingest --scan-transcripts` also looks through your recent sessions for corrections that were never captured, and asks which to keep. To keep a project's sessions out of that scan, add its folder name to the list in `config/my-settings/transcript-scan-excluded-projects.json`, such as `["client-work"]`.
 
 ## Linking nodes: `/hippo-link`
 
@@ -178,11 +178,13 @@ Bootstrap asks which agent harnesses to connect, then ends with a check. Fix any
 
 ## Updating Hippo
 
-When a new version is out, the "Hippo loaded" line says so. Run `/hippo-update` to see what changed and install it. It replaces Hippo's own files, merges any you edited, and never touches your nodes, inbox or archive. Nothing is committed until you approve.
+When a new version is out, the "Hippo loaded" line says so. Run `/hippo-update` to install it. It updates Hippo's own files, commits and pushes the change, and then shows you the release notes. It doesn't stop to ask you anything, unless commit rules in your own `CLAUDE.md` call for it. If the install fails, it puts the old version back.
+
+An update never touches your nodes, inbox or archive, or the settings files in `config/my-settings/`. It does replace changes you made to Hippo's other files, including the rest of `config/`, whenever the new version changes the same file. The report names each one, and git history keeps your version.
 
 Update on one machine, then pull the vault and re-run bootstrap on the others.
 
-Each time Claude Code launches or resumes a session, Hippo checks GitHub for a new version, waiting at most 3 seconds. When a check fails, such as when you're offline, the version the last successful check found is used. Once a new version is found, each launch or resume mentions it until you update. To stop the check, set `update_check` to `false` in `config/settings.json`. `/hippo-update` still works.
+Each time Claude Code launches or resumes a session, Hippo checks GitHub for a new version, waiting at most 3 seconds. When a check fails, such as when you're offline, the version the last successful check found is used. Once a new version is found, each launch or resume mentions it until you update. To stop the check, set `update_check` to `false` in `config/my-settings/update-check.json`. `/hippo-update` still works.
 
 ## Removing Hippo
 
