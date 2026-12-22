@@ -6530,7 +6530,8 @@ def plan_update(vault: Path, new_files: Dict[str, bytes], installed_hashes: Dict
         hash_now = current_hash(vault, path_text)
         new_hash = file_hash(content)
         installed_hash = installed_hashes.get(path_text, "")
-        is_present = (vault / path_text).exists()
+        vault_path = vault / path_text
+        is_present = vault_path.exists()
         if is_my_setting(path_text):
             # Added whenever it is missing, whether or not the release changed it.
             is_left_alone = is_present
@@ -6545,7 +6546,9 @@ def plan_update(vault: Path, new_files: Dict[str, bytes], installed_hashes: Dict
         blocking_file = file_in_place_of_folder(vault, path_text)
         if blocking_file in outgoing_paths:
             blocking_file = ""
-        if blocking_file == "" and is_present and installed_hash == "":
+        # A folder in place of one of Hippo's files is the user's too.
+        is_users_own = is_present and (installed_hash == "" or not vault_path.is_file())
+        if blocking_file == "" and is_users_own:
             blocking_file = path_text
         if blocking_file != "":
             if blocking_file not in plan.blocking_paths:
@@ -6553,7 +6556,7 @@ def plan_update(vault: Path, new_files: Dict[str, bytes], installed_hashes: Dict
             continue
         vault_copy = compare_vault_copy(hash_now, installed_hash)
         if vault_copy == "edited" and path_text == IGNORE_FILE_PATH:
-            my_content = (vault / path_text).read_bytes()
+            my_content = vault_path.read_bytes()
             merged_content = merge_ignore_file(my_content, content)
             if merged_content != my_content:
                 plan.merged_ignore_file = merged_content
@@ -6641,6 +6644,72 @@ def print_user_changes(plan: UpdatePlan) -> None:
     print_paths("Deleted from this vault, and restored:", restored_paths)
 
 
+def tracked_file_tags(vault: Path, path_texts: Sequence[str]) -> Dict[str, str]:
+    """Look up how git tracks some of the vault's files.
+
+    Args:
+        vault: The vault root.
+        path_texts: The paths inside the vault to look up.
+
+    Returns:
+        The tag `git ls-files -v` gives each tracked path. Untracked paths are left out.
+
+    Raises:
+        HippoError: When git cannot say.
+    """
+    listing = require_git_output(vault, ["ls-files", "-v", "-z", "--"] + list(path_texts), "check which files git tracks")
+    tags: Dict[str, str] = {}
+    for entry in listing.split("\0"):
+        # Each entry is a one-letter tag, a space and the path.
+        tag, _separator, path_text = entry.partition(" ")
+        if path_text != "":
+            tags[path_text] = tag
+    return tags
+
+
+def require_recoverable(vault: Path, plan: UpdatePlan, changed_paths: Sequence[str]) -> None:
+    """Refuse an update that would lose an edit for good, or that git could not commit.
+
+    The vault has no uncommitted changes by now, but `git status` says nothing
+    about an ignored file, or one git was told to skip or assume is unchanged.
+    For any other tracked file, the last commit holds the vault's version,
+    unless the file is a link, of which git holds only where it points.
+
+    Args:
+        vault: The vault root.
+        plan: The update plan.
+        changed_paths: Every path the update writes or removes.
+
+    Raises:
+        HippoError: When git hides such a file or has no copy of its content.
+    """
+    tags = tracked_file_tags(vault, changed_paths)
+    hidden_paths: List[str] = []
+    for path_text, tag in tags.items():
+        # "S" marks a file to skip, and a lowercase letter one assumed to be unchanged.
+        if tag == "S" or tag.islower():
+            hidden_paths.append(path_text)
+    if hidden_paths:
+        hidden_text = ", ".join(hidden_paths)
+        raise HippoError(
+            "git was told to ignore changes to Hippo files the new version changes, so nothing was updated; run "
+            "`git update-index --no-skip-worktree <file>` and `git update-index --no-assume-unchanged <file>` "
+            f"for each, then update again: {hidden_text}"
+        )
+    unsaved_edits: List[str] = []
+    for path_text in paths_with_copy(plan.writes + plan.removals, "edited"):
+        is_link = (vault / path_text).is_symlink()
+        if path_text not in tags or is_link:
+            unsaved_edits.append(path_text)
+    if unsaved_edits:
+        unsaved_text = ", ".join(unsaved_edits)
+        raise HippoError(
+            "the new version replaces or removes Hippo files you edited, and git may have no copy of your version, since each "
+            "is untracked or a link to another file; nothing was updated; commit each one as an ordinary file with "
+            f"`git add --force`, or delete it if you don't need your version: {unsaved_text}"
+        )
+
+
 def stage_written_files(vault: Path, writes: Sequence[FileChange]) -> None:
     """Stage the files an update wrote, even ones an ignore rule matches.
 
@@ -6673,8 +6742,8 @@ def apply_update(vault: Path, release: Release, package: ReleasePackage) -> None
 
     Raises:
         HippoError: When the vault has no usable git folder, a file of the
-            user's is in the way, the update would leave the vault, or a file
-            cannot be written or staged.
+            user's is in the way, the update would leave the vault or lose an
+            edit git does not have, or a file cannot be written or staged.
     """
     # Git history is what keeps the edits an update replaces.
     if git_folder(vault) is None:
@@ -6697,6 +6766,7 @@ def apply_update(vault: Path, release: Release, package: ReleasePackage) -> None
     for change in plan.removals + plan.writes:
         changed_paths.append(change.path_text)
     require_inside_vault(vault, changed_paths)
+    require_recoverable(vault, plan, changed_paths)
     try:
         # Removals go first, since a new file may need a folder where an old file was.
         for removal in plan.removals:
@@ -7461,7 +7531,7 @@ def build_parser() -> argparse.ArgumentParser:
         # Hooks written before --harness existed were all Claude Code's.
         hook_parser.add_argument("--harness", choices=harness_names, default="claude", help="the harness whose hook runs this")
     subparsers.add_parser("sync", help="pull with a rebase, then push")
-    update_parser = subparsers.add_parser("update", help="install the newest version of Hippo in this vault, replacing any edited file it changes")
+    update_parser = subparsers.add_parser("update", help="install the newest version of Hippo in this vault, replacing any edited file it changes except .gitignore, which it merges")
     update_parser.add_argument("--check", action="store_true", help="show the newest version's notes without installing it")
     subparsers.add_parser("auto-memory", help="list the memory files each harness keeps on this machine")
     transcript_scan_parser = subparsers.add_parser(
