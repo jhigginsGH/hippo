@@ -8,6 +8,7 @@ Windows. Invoke it as `<python> <vault>/bin/hippo.py <subcommand>`.
 from __future__ import annotations
 
 import argparse
+import codecs
 import datetime
 import difflib
 import fnmatch
@@ -46,6 +47,8 @@ from harnesses import (  # noqa: E402 - importable only once the vault root is o
 JsonValue = Union[str, int, float, bool, None, List["JsonValue"], Dict[str, "JsonValue"]]
 Meta = Dict[str, JsonValue]
 AnswerChange = Literal["reverses", "restates", ""]
+# How the vault's copy of one of Hippo's files compares with the installed version's.
+VaultCopy = Literal["as installed", "edited", "deleted", "new"]
 
 # The knowledge in active use lives under one folder, apart from the inbox, archive and tooling.
 KNOWLEDGE_ROOT = "hippo"
@@ -70,10 +73,35 @@ VAULT_FOLDERS = [
     "templates",
     "config",
 ]
+# The thresholds config/settings.json ships with, used for any it lacks: inbox reminders, size budgets and limits.
+DEFAULT_SETTINGS: Dict[str, int] = {
+    "inbox_reminder_items": 10,
+    "inbox_reminder_days": 7,
+    "core_line_budget": 200,
+    "node_line_limit": 60,
+    "pull_timeout_seconds": 4,
+    "search_result_limit": 8,
+    "transcript_scan_days": 30,
+    "hub_proposal_minimum_nodes": 3,
+}
 # Settings that belong to the user, one file each. An update adds a missing file and never replaces one.
 MY_SETTINGS_FOLDER = "config/my-settings"
-UPDATE_CHECK_SETTING_PATH = f"{MY_SETTINGS_FOLDER}/update-check.json"
-EXCLUDED_PROJECTS_SETTING_PATH = f"{MY_SETTINGS_FOLDER}/transcript-scan-excluded-projects.json"
+
+
+@dataclass(frozen=True)
+class MySetting:
+    """A setting that belongs to the user, kept in a file of its own."""
+
+    # The file's path inside the vault.
+    path_text: str
+    # The one key the file holds.
+    key: str
+
+
+UPDATE_CHECK_SETTING = MySetting(f"{MY_SETTINGS_FOLDER}/update-check.json", "update_check")
+EXCLUDED_PROJECTS_SETTING = MySetting(
+    f"{MY_SETTINGS_FOLDER}/transcript-scan-excluded-projects.json", "transcript_scan_excluded_projects"
+)
 # Saved research leaves a notice here, one per topic, so ingest files the topic under hubs and links it.
 RESEARCH_NOTICE_FOLDER = "inbox/research"
 RESEARCH_NOTICE_TYPE = "research-notice"
@@ -202,24 +230,6 @@ def default_models_config() -> Meta:
     return {"tiers": tiers, "default": "weak"}
 
 
-def default_settings() -> Meta:
-    """Return the built-in thresholds that are not about confidence.
-
-    Returns:
-        Inbox reminder thresholds and size budgets.
-    """
-    return {
-        "inbox_reminder_items": 10,
-        "inbox_reminder_days": 7,
-        "core_line_budget": 200,
-        "node_line_limit": 60,
-        "pull_timeout_seconds": 4,
-        "search_result_limit": 8,
-        "transcript_scan_days": 30,
-        "hub_proposal_minimum_nodes": 3,
-    }
-
-
 def parse_json_object(json_text: str) -> Meta:
     """Parse text that should hold one JSON object.
 
@@ -278,16 +288,29 @@ def load_config(vault: Path, file_name: str, defaults: Meta) -> Meta:
     return merged
 
 
-def read_my_setting(vault: Path, setting_path: str, key: str) -> Optional[JsonValue]:
-    """Read a setting that belongs to the user, kept in a file of its own that updates never replace.
+def load_settings(vault: Path) -> Meta:
+    """Load the thresholds that are not about confidence.
 
     Args:
         vault: The vault root.
-        setting_path: The file's path inside the vault.
-        key: The one setting the file holds.
 
     Returns:
-        The setting, or None when the file does not exist.
+        The built-in defaults with config/settings.json laid over them.
+    """
+    defaults: Meta = {}
+    defaults.update(DEFAULT_SETTINGS)
+    return load_config(vault, "settings.json", defaults)
+
+
+def read_my_setting(vault: Path, setting: MySetting) -> Optional[JsonValue]:
+    """Read a setting that belongs to the user.
+
+    Args:
+        vault: The vault root.
+        setting: The setting to read.
+
+    Returns:
+        The setting's value, or None when the file does not exist.
 
     Raises:
         HippoError: When the file exists but the setting cannot be read from
@@ -295,16 +318,16 @@ def read_my_setting(vault: Path, setting_path: str, key: str) -> Optional[JsonVa
     """
     try:
         # utf-8-sig also reads files that Windows tools start with a byte order mark.
-        file_text = (vault / setting_path).read_text(encoding="utf-8-sig")
+        file_text = (vault / setting.path_text).read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         return None
     except (OSError, UnicodeDecodeError) as error:
-        raise HippoError(f"could not read {setting_path}: {error}") from error
+        raise HippoError(f"could not read {setting.path_text}: {error}") from error
     file_values = parse_json_object(file_text)
-    setting = file_values.get(key)
-    if setting is None:
-        raise HippoError(f"{setting_path} does not hold a JSON object with a value for {key}")
-    return setting
+    setting_value = file_values.get(setting.key)
+    if setting_value is None:
+        raise HippoError(f"{setting.path_text} does not hold a JSON object with a value for {setting.key}")
+    return setting_value
 
 
 def is_update_check_on(vault: Path) -> bool:
@@ -319,12 +342,12 @@ def is_update_check_on(vault: Path) -> bool:
     Raises:
         HippoError: When the setting's file is not readable as true or false.
     """
-    setting = read_my_setting(vault, UPDATE_CHECK_SETTING_PATH, "update_check")
-    if setting is None:
+    is_check_on = read_my_setting(vault, UPDATE_CHECK_SETTING)
+    if is_check_on is None:
         return True
-    if not isinstance(setting, bool):
-        raise HippoError(f"update_check in {UPDATE_CHECK_SETTING_PATH} must be true or false")
-    return setting
+    if not isinstance(is_check_on, bool):
+        raise HippoError(f"{UPDATE_CHECK_SETTING.key} in {UPDATE_CHECK_SETTING.path_text} must be true or false")
+    return is_check_on
 
 
 def excluded_project_names(vault: Path) -> List[str]:
@@ -340,15 +363,15 @@ def excluded_project_names(vault: Path) -> List[str]:
         HippoError: When the setting's file is not readable as a list of
             names, since scanning anyway could read an excluded project.
     """
-    key = "transcript_scan_excluded_projects"
-    setting = read_my_setting(vault, EXCLUDED_PROJECTS_SETTING_PATH, key)
+    setting = EXCLUDED_PROJECTS_SETTING
+    project_names = read_my_setting(vault, setting)
     excluded_names: List[str] = []
-    if setting is None:
+    if project_names is None:
         return excluded_names
-    list_problem = f"{key} in {EXCLUDED_PROJECTS_SETTING_PATH} must be a list of project folder names"
-    if not isinstance(setting, list):
+    list_problem = f"{setting.key} in {setting.path_text} must be a list of project folder names"
+    if not isinstance(project_names, list):
         raise HippoError(list_problem)
-    for project_name in setting:
+    for project_name in project_names:
         if not isinstance(project_name, str):
             raise HippoError(list_problem)
         excluded_names.append(project_name.casefold())
@@ -390,6 +413,22 @@ def config_number(config: Meta, section: Optional[str], key: str, fallback: int)
     if setting is None:
         return fallback
     return setting
+
+
+def setting_number(settings: Meta, key: str) -> int:
+    """Read one of the thresholds in config/settings.json.
+
+    Args:
+        settings: The loaded settings.
+        key: The setting's name, which DEFAULT_SETTINGS must hold.
+
+    Returns:
+        The setting, or its built-in default when it is absent or not an integer.
+
+    Raises:
+        KeyError: When the setting has no built-in default.
+    """
+    return config_number(settings, None, key, DEFAULT_SETTINGS[key])
 
 
 # ---------------------------------------------------------------------------
@@ -991,6 +1030,22 @@ def is_in_folder(node: Node, folder_name: str) -> bool:
     """
     folder_prefix = folder_name + "/"
     return node.relative_path.startswith(folder_prefix)
+
+
+def is_blank_core_file(node: Node) -> bool:
+    """Tell whether a node is one of the user's core files, left blank.
+
+    A user with nothing to say in one can empty it, which keeps the core
+    index's import of it working. There is nothing in it to check.
+
+    Args:
+        node: The node to check.
+
+    Returns:
+        True for an empty core file, apart from Hippo's own rules.
+    """
+    is_own_core_file = is_in_folder(node, CORE_FOLDER) and node.relative_path != HIPPO_RULES_PATH
+    return is_own_core_file and node.full_text.strip() == ""
 
 
 def load_nodes(vault: Path, folder_names: Sequence[str]) -> List[Node]:
@@ -3181,7 +3236,7 @@ def command_search(vault: Path, arguments: argparse.Namespace) -> int:
     """
     today = current_date()
     confidence_config = load_config(vault, "confidence.json", default_confidence_config())
-    settings = load_config(vault, "settings.json", default_settings())
+    settings = load_settings(vault)
     lead_threshold = config_number(confidence_config, "usage", "treat_as_lead_at_or_below", 5)
     words = search_query_words(arguments.terms)
     nodes = load_nodes(vault, KNOWLEDGE_FOLDERS)
@@ -3193,7 +3248,7 @@ def command_search(vault: Path, arguments: argparse.Namespace) -> int:
         return 0
     result_limit = arguments.limit
     if result_limit is None:
-        result_limit = config_number(settings, None, "search_result_limit", 8)
+        result_limit = setting_number(settings, "search_result_limit")
     groups = group_search_results(matching_nodes, result_limit, nodes)
     if groups is None:
         print(f"({len(matching_nodes)} more; narrow the terms or pass --limit)")
@@ -4283,10 +4338,10 @@ def command_lint(vault: Path, arguments: argparse.Namespace) -> int:
     Returns:
         0 when there are no errors (warnings alone pass), otherwise 1.
     """
-    settings = load_config(vault, "settings.json", default_settings())
+    settings = load_settings(vault)
     confidence_config = load_config(vault, "confidence.json", default_confidence_config())
-    node_line_limit = config_number(settings, None, "node_line_limit", 60)
-    core_line_budget = config_number(settings, None, "core_line_budget", 200)
+    node_line_limit = setting_number(settings, "node_line_limit")
+    core_line_budget = setting_number(settings, "core_line_budget")
     all_nodes = load_nodes(vault, KNOWLEDGE_FOLDERS + ["inbox", "archive"])
     knowledge_nodes = load_nodes(vault, KNOWLEDGE_FOLDERS)
     errors: List[str] = []
@@ -4309,6 +4364,8 @@ def command_lint(vault: Path, arguments: argparse.Namespace) -> int:
         if is_research_notice(node):
             # A notice is not a capture, so it carries none of a capture's frontmatter.
             errors.extend(research_notice_problems(vault, node))
+            continue
+        if is_blank_core_file(node):
             continue
         missing = missing_keys(node)
         if missing:
@@ -4381,7 +4438,8 @@ def command_lint(vault: Path, arguments: argparse.Namespace) -> int:
         can_be_orphan = is_in_folder(node, NODES_FOLDER) or is_in_folder(node, RESEARCH_FOLDER)
         if can_be_orphan and node.path not in linked_paths:
             warnings.append(f"{node.relative_path}: orphan (no links to or from it)")
-        if is_node_or_hub or is_in_folder(node, CORE_FOLDER):
+        is_core_file = is_in_folder(node, CORE_FOLDER)
+        if (is_node_or_hub or is_core_file) and not is_blank_core_file(node):
             titled_nodes.append(node)
 
     # Titles name subjects, so two active nodes with one title would answer one subject twice.
@@ -4456,6 +4514,8 @@ def command_confidence(vault: Path, arguments: argparse.Namespace) -> int:
     failure_count = 0
     review_count = 0
     for node in checked_nodes:
+        if is_blank_core_file(node):
+            continue
         for problem in check_guardrails(node.meta, confidence_config):
             print(f"FAIL   {node.relative_path}: {problem}")
             failure_count += 1
@@ -5780,11 +5840,11 @@ def run_session_start(vault: Path, hook_input: Meta, harness: Harness) -> Sessio
         The context lines and the notice.
     """
     is_run_by_hook = is_session_start_hook(hook_input)
-    settings = load_config(vault, "settings.json", default_settings())
+    settings = load_settings(vault)
     source = meta_text(hook_input, "source") or "startup"
     harness.remember_session(hook_input)
     if source == "startup":
-        fast_forward_vault(vault, config_number(settings, None, "pull_timeout_seconds", 4))
+        fast_forward_vault(vault, setting_number(settings, "pull_timeout_seconds"))
     working_directory = Path(meta_text(hook_input, "cwd") or os.getcwd())
     hub = find_project_hub(vault, working_directory)
     context_lines: List[str] = []
@@ -5805,8 +5865,8 @@ def run_session_start(vault: Path, hook_input: Meta, harness: Harness) -> Sessio
     if loading_warning:
         context_lines.append(loading_warning)
     inbox = inbox_state(vault, current_date())
-    item_threshold = config_number(settings, None, "inbox_reminder_items", 10)
-    day_threshold = config_number(settings, None, "inbox_reminder_days", 7)
+    item_threshold = setting_number(settings, "inbox_reminder_items")
+    day_threshold = setting_number(settings, "inbox_reminder_days")
     is_over_threshold = inbox.item_count >= item_threshold or inbox.oldest_age_days >= day_threshold
     if inbox.item_count > 0 and is_over_threshold:
         context_lines.append(
@@ -6017,6 +6077,8 @@ RELEASE_PACKAGE_NAME = "hippo.zip"
 VERSION_FILE_NAME = "VERSION"
 # Lists Hippo's own files and their hashes as installed. Only a vault made from the template has it.
 FILE_LIST_PATH = "config/hippo-files.json"
+# The one shipped file an update merges, since a user may keep private files out of git with it.
+IGNORE_FILE_PATH = ".gitignore"
 # The one file under KNOWLEDGE_ROOT that is Hippo's own; everything else there is the user's.
 HIPPO_RULES_PATH = f"{CORE_FOLDER}/index.md"
 PROTECTED_FOLDERS = [KNOWLEDGE_ROOT, "inbox", "archive"]
@@ -6048,19 +6110,26 @@ class ReleasePackage:
 
 
 @dataclass
+class FileChange:
+    """One of Hippo's files that an update writes or removes."""
+
+    path_text: str
+    # The vault's copy before the update, or "new" for a file the installed version did not have.
+    vault_copy: VaultCopy
+
+
+@dataclass
 class UpdatePlan:
     """What an update does to each of Hippo's own files that differs from the new version."""
 
     # Files to write, whether they are as installed, edited, deleted or new.
-    written_paths: List[str]
-    # Files the new version no longer has, edited or not.
-    removed_paths: List[str]
-    # Those of the written files that were edited in this vault.
-    overwritten_edits: List[str]
-    # Those of the written files that were deleted from this vault.
-    restored_paths: List[str]
-    # Those of the removed files that were edited in this vault.
-    removed_edits: List[str]
+    writes: List[FileChange]
+    # Files the new version no longer has.
+    removals: List[FileChange]
+    # What an edited ignore file becomes with the lines of Hippo's it lacks, or None when it lacks none.
+    merged_ignore_file: Optional[bytes]
+    # Whether an edited ignore file stays although the new version has none.
+    is_ignore_file_kept: bool
     # The user's own files, each where the new version needs to put a file or folder.
     blocking_paths: List[str]
 
@@ -6313,7 +6382,58 @@ def is_my_setting(path_text: str) -> bool:
         True for a path inside MY_SETTINGS_FOLDER.
     """
     # Some filesystems ignore case, so another spelling can name the same file.
-    return path_text.lower().startswith(f"{MY_SETTINGS_FOLDER}/")
+    lowercase_path = path_text.lower()
+    return lowercase_path.startswith(f"{MY_SETTINGS_FOLDER}/")
+
+
+def ignore_file_lines(content: bytes) -> List[str]:
+    """List the lines of an ignore file, without blank ones.
+
+    Args:
+        content: The file's content.
+
+    Returns:
+        The lines, comments included, without the space at their ends.
+    """
+    file_text = content.decode("utf-8-sig", errors="replace")
+    lines: List[str] = []
+    for line in file_text.splitlines():
+        trimmed_line = line.rstrip()
+        if trimmed_line != "":
+            lines.append(trimmed_line)
+    return lines
+
+
+def merge_ignore_file(my_content: bytes, new_content: bytes) -> bytes:
+    """Add the lines an edited ignore file lacks from the new version's.
+
+    They go above the user's lines, which stay as they are. Git follows the
+    last line that matches a path, so the user's lines still decide, except
+    that git cannot bring back a file inside a folder one of Hippo's lines
+    ignores. A line starting with "!" is never added, since it could
+    expose a file that is ignored outside this file. Hippo's lines are its
+    own, so one the user removed comes back.
+
+    Args:
+        my_content: The vault's edited copy.
+        new_content: The new version's copy.
+
+    Returns:
+        The merged content, or the vault's copy unchanged when it lacks nothing.
+    """
+    my_lines = ignore_file_lines(my_content)
+    added_lines: List[str] = []
+    for new_line in ignore_file_lines(new_content):
+        if new_line not in my_lines and not new_line.startswith("!"):
+            added_lines.append(new_line)
+    if not added_lines:
+        return my_content
+    line_ending = "\r\n" if b"\r\n" in my_content else "\n"
+    added_text = line_ending.join(added_lines) + line_ending
+    added_content = added_text.encode("utf-8")
+    # Git skips a byte order mark only at the very start, so it must not end up in the middle.
+    my_content_without_mark = my_content.removeprefix(codecs.BOM_UTF8)
+    return added_content + my_content_without_mark
 
 
 def file_in_place_of_folder(vault: Path, path_text: str) -> str:
@@ -6327,7 +6447,8 @@ def file_in_place_of_folder(vault: Path, path_text: str) -> str:
         The file's path inside the vault, or an empty string when every
         folder above the path exists or can be created.
     """
-    folder_names_above = path_text.split("/")[:-1]
+    path_parts = path_text.split("/")
+    folder_names_above = path_parts[:-1]
     folder_text = ""
     for folder_name in folder_names_above:
         folder_text = f"{folder_text}/{folder_name}" if folder_text else folder_name
@@ -6337,12 +6458,57 @@ def file_in_place_of_folder(vault: Path, path_text: str) -> str:
     return ""
 
 
+def compare_vault_copy(hash_now: str, installed_hash: str) -> VaultCopy:
+    """Compare the vault's copy of a file with the installed version's.
+
+    Args:
+        hash_now: The hash of the vault's copy, or an empty string when it is missing.
+        installed_hash: The hash the installed version shipped, or an empty
+            string when it had no such file.
+
+    Returns:
+        How the vault's copy compares.
+    """
+    if installed_hash == "":
+        return "new"
+    if hash_now == installed_hash:
+        return "as installed"
+    if hash_now == "":
+        return "deleted"
+    return "edited"
+
+
+def plan_removals(
+    plan: UpdatePlan, vault: Path, new_files: Dict[str, bytes], installed_hashes: Dict[str, str]
+) -> None:
+    """Add to a plan the installed files the new version no longer has.
+
+    Args:
+        plan: The plan to add to.
+        vault: The vault root.
+        new_files: The new version's files.
+        installed_hashes: Each file's hash as the installed version shipped it.
+    """
+    for path_text, installed_hash in sorted(installed_hashes.items()):
+        hash_now = current_hash(vault, path_text)
+        if path_text in new_files or hash_now == "" or is_my_setting(path_text):
+            continue
+        vault_copy = compare_vault_copy(hash_now, installed_hash)
+        if vault_copy == "edited" and path_text == IGNORE_FILE_PATH:
+            plan.is_ignore_file_kept = True
+            continue
+        plan.removals.append(FileChange(path_text, vault_copy))
+
+
 def plan_update(vault: Path, new_files: Dict[str, bytes], installed_hashes: Dict[str, str]) -> UpdatePlan:
     """Work out what each of Hippo's files needs to match the new version.
 
     The user's settings files are only added when missing, never replaced or
-    removed. VERSION is left out, since it is written last, once everything
-    else is in place.
+    removed. An ignore file the user edited keeps its lines, since losing one
+    would let the update's commit push files they keep out of git, and gets
+    back every line of Hippo's it lacks, whether or not the release changed
+    the file. VERSION is left out, since it is written last, once
+    everything else is in place.
 
     Args:
         vault: The vault root.
@@ -6352,9 +6518,12 @@ def plan_update(vault: Path, new_files: Dict[str, bytes], installed_hashes: Dict
     Returns:
         The plan.
     """
-    plan = UpdatePlan(
-        written_paths=[], removed_paths=[], overwritten_edits=[], restored_paths=[], removed_edits=[], blocking_paths=[]
-    )
+    plan = UpdatePlan(writes=[], removals=[], merged_ignore_file=None, is_ignore_file_kept=False, blocking_paths=[])
+    # Removals come first, so a file about to go is never taken for one of the user's in the way.
+    plan_removals(plan, vault, new_files, installed_hashes)
+    outgoing_paths: List[str] = []
+    for removal in plan.removals:
+        outgoing_paths.append(removal.path_text)
     for path_text, content in sorted(new_files.items()):
         if path_text == VERSION_FILE_NAME:
             continue
@@ -6365,33 +6534,31 @@ def plan_update(vault: Path, new_files: Dict[str, bytes], installed_hashes: Dict
         if is_my_setting(path_text):
             # Added whenever it is missing, whether or not the release changed it.
             is_left_alone = is_present
+        elif path_text == IGNORE_FILE_PATH:
+            # Brought back whenever a line is missing, whether or not the release changed it.
+            is_left_alone = new_hash == hash_now
         else:
             # A file the release did not change stays as it is here, edited, deleted or neither.
             is_left_alone = new_hash in (hash_now, installed_hash)
         if is_left_alone:
             continue
         blocking_file = file_in_place_of_folder(vault, path_text)
+        if blocking_file in outgoing_paths:
+            blocking_file = ""
         if blocking_file == "" and is_present and installed_hash == "":
             blocking_file = path_text
         if blocking_file != "":
             if blocking_file not in plan.blocking_paths:
                 plan.blocking_paths.append(blocking_file)
             continue
-        plan.written_paths.append(path_text)
-        # Equal when the file is as installed, or when it is missing and was never installed.
-        if hash_now == installed_hash:
+        vault_copy = compare_vault_copy(hash_now, installed_hash)
+        if vault_copy == "edited" and path_text == IGNORE_FILE_PATH:
+            my_content = (vault / path_text).read_bytes()
+            merged_content = merge_ignore_file(my_content, content)
+            if merged_content != my_content:
+                plan.merged_ignore_file = merged_content
             continue
-        if hash_now == "":
-            plan.restored_paths.append(path_text)
-        else:
-            plan.overwritten_edits.append(path_text)
-    for path_text, installed_hash in sorted(installed_hashes.items()):
-        hash_now = current_hash(vault, path_text)
-        if path_text in new_files or hash_now == "" or is_my_setting(path_text):
-            continue
-        plan.removed_paths.append(path_text)
-        if hash_now != installed_hash:
-            plan.removed_edits.append(path_text)
+        plan.writes.append(FileChange(path_text, vault_copy))
     return plan
 
 
@@ -6437,17 +6604,63 @@ def print_paths(heading: str, path_texts: Sequence[str]) -> None:
         print(f"  {path_text}")
 
 
-def print_undone_edits(plan: UpdatePlan) -> None:
-    """Print the files whose edit or deletion in this vault the update undid.
+def paths_with_copy(changes: Sequence[FileChange], vault_copy: VaultCopy) -> List[str]:
+    """List the changed files whose copy in the vault was in a given state.
+
+    Args:
+        changes: The changes to look through.
+        vault_copy: The state to look for.
+
+    Returns:
+        The paths of the matching files, in the order given.
+    """
+    matching_paths: List[str] = []
+    for change in changes:
+        if change.vault_copy == vault_copy:
+            matching_paths.append(change.path_text)
+    return matching_paths
+
+
+def print_user_changes(plan: UpdatePlan) -> None:
+    """Print the files edited in or deleted from this vault, and what the update did with each.
 
     Args:
         plan: The update plan.
     """
-    print_paths("Edited in this vault, and replaced. Git history has your version:", plan.overwritten_edits)
+    overwritten_edits = paths_with_copy(plan.writes, "edited")
+    removed_edits = paths_with_copy(plan.removals, "edited")
+    restored_paths = paths_with_copy(plan.writes, "deleted")
+    print_paths("Edited in this vault, and replaced. Git history has your version:", overwritten_edits)
     print_paths(
-        "Edited in this vault, and removed as no longer part of Hippo. Git history has your version:", plan.removed_edits
+        "Edited in this vault, and removed as no longer part of Hippo. Git history has your version:", removed_edits
     )
-    print_paths("Deleted from this vault, and restored:", plan.restored_paths)
+    if plan.merged_ignore_file is not None:
+        print_paths("Edited in this vault, and kept, with Hippo's missing lines added above yours:", [IGNORE_FILE_PATH])
+    if plan.is_ignore_file_kept:
+        print_paths("Edited in this vault, and kept, though no longer part of Hippo:", [IGNORE_FILE_PATH])
+    print_paths("Deleted from this vault, and restored:", restored_paths)
+
+
+def stage_written_files(vault: Path, writes: Sequence[FileChange]) -> None:
+    """Stage the files an update wrote, even ones an ignore rule matches.
+
+    Without this, an ignored file would be missing from the commit that says
+    the new version is installed, and so from the user's other machines. The
+    user's settings files are left to their ignore rules.
+
+    Args:
+        vault: The vault root.
+        writes: The files the update wrote.
+
+    Raises:
+        HippoError: When git cannot stage them.
+    """
+    staged_paths: List[str] = []
+    for write in writes:
+        if not is_my_setting(write.path_text):
+            staged_paths.append(write.path_text)
+    if staged_paths:
+        require_git_output(vault, ["add", "--force", "--"] + staged_paths, "stage the new files")
 
 
 def apply_update(vault: Path, release: Release, package: ReleasePackage) -> None:
@@ -6461,7 +6674,7 @@ def apply_update(vault: Path, release: Release, package: ReleasePackage) -> None
     Raises:
         HippoError: When the vault has no usable git folder, a file of the
             user's is in the way, the update would leave the vault, or a file
-            cannot be written.
+            cannot be written or staged.
     """
     # Git history is what keeps the edits an update replaces.
     if git_folder(vault) is None:
@@ -6478,23 +6691,32 @@ def apply_update(vault: Path, release: Release, package: ReleasePackage) -> None
         raise HippoError(
             f"the new version needs paths where you have your own files, so nothing was updated; move or rename yours first: {blocking_text}"
         )
-    changed_paths = plan.written_paths + plan.removed_paths + [FILE_LIST_PATH, VERSION_FILE_NAME]
+    changed_paths = [FILE_LIST_PATH, VERSION_FILE_NAME]
+    if plan.merged_ignore_file is not None:
+        changed_paths.append(IGNORE_FILE_PATH)
+    for change in plan.removals + plan.writes:
+        changed_paths.append(change.path_text)
     require_inside_vault(vault, changed_paths)
     try:
-        for path_text in plan.written_paths:
-            write_bytes(vault / path_text, package.files[path_text])
-            print(f"updated  {path_text}")
-        for path_text in plan.removed_paths:
-            (vault / path_text).unlink()
-            print(f"removed  {path_text}")
+        # Removals go first, since a new file may need a folder where an old file was.
+        for removal in plan.removals:
+            (vault / removal.path_text).unlink()
+            print(f"removed  {removal.path_text}")
+        for write in plan.writes:
+            write_bytes(vault / write.path_text, package.files[write.path_text])
+            print(f"updated  {write.path_text}")
+        if plan.merged_ignore_file is not None:
+            write_bytes(vault / IGNORE_FILE_PATH, plan.merged_ignore_file)
+            print(f"merged   {IGNORE_FILE_PATH}")
+        stage_written_files(vault, plan.writes)
         write_bytes(vault / FILE_LIST_PATH, package.file_list)
         # Last, so an update that stops partway never reports itself as installed.
         write_bytes(vault / VERSION_FILE_NAME, version_content)
-    except OSError as error:
+    except (OSError, HippoError) as error:
         raise HippoError(
-            f"the update stopped partway: {error}; undo it with `git checkout -- .` and `git clean -fd` in the vault, then update again"
+            f"the update stopped partway: {error}; undo it with `git reset --hard` and `git clean -fd` in the vault, then update again"
         ) from error
-    print_undone_edits(plan)
+    print_user_changes(plan)
     print(f"Hippo's files are now at {release.version}. Nothing is committed yet.")
 
 
@@ -7055,7 +7277,7 @@ def transcript_window(vault: Path, settings: Meta, window_days: Optional[int]) -
         recorded_mark = read_transcript_mark(vault)
         if recorded_mark is not None:
             return TranscriptWindow(starts_at=recorded_mark, ends_at=ends_at, is_recordable=True)
-        look_back_days = config_number(settings, None, "transcript_scan_days", 30)
+        look_back_days = setting_number(settings, "transcript_scan_days")
     if look_back_days is None or look_back_days < 0:
         look_back_days = 0
     first_day = current_date() - datetime.timedelta(days=look_back_days)
@@ -7138,7 +7360,7 @@ def command_transcript_scan(vault: Path, arguments: argparse.Namespace) -> int:
     """
     if arguments.mark_scanned is not None:
         return record_transcript_mark(vault, arguments.mark_scanned)
-    settings = load_config(vault, "settings.json", default_settings())
+    settings = load_settings(vault)
     window = transcript_window(vault, settings, arguments.days)
     excluded_names = excluded_project_names(vault)
     scan_result = TranscriptScanResult(candidates=[], withheld_count=0)

@@ -290,7 +290,8 @@ To remove all of it, run `python3 bootstrap.py --uninstall` (`py -3 bootstrap.py
 | `hippo/research/` | Saved research, with its sources |
 | `inbox/` | Captures waiting for `/hippo-ingest` |
 | `archive/` | Retired nodes, and what you turned down |
-| `bin/`, `harnesses/`, `skills/`, `config/`, `templates/`, `tests/`, `bootstrap.py`, `MANUAL.md`, `GLOSSARY.md`, `VERSION` | Hippo itself |
+| `config/my-settings/` | Your settings, which updates never replace |
+| `bin/`, `harnesses/`, `skills/`, the rest of `config/`, `templates/`, `tests/`, `bootstrap.py`, `MANUAL.md`, `GLOSSARY.md`, `VERSION` | Hippo itself |
 
 ## Privacy
 
@@ -298,7 +299,7 @@ Your vault goes only to your own repository, so keep it private. What Claude rea
 
 ## Updates
 
-When a new version is out, the line that starts each session says so. Run `/hippo-update` to install it and see what changed. It replaces the Hippo files the new version changes, even ones you edited, and leaves your nodes and the settings in `config/my-settings/` alone. Run it on one machine only. On your other machines, pull the vault and run `bootstrap.py` again. [The releases page](https://github.com/jhigginsGH/hippo/releases) lists every version.
+When a new version is out, the line that starts each session says so. Run `/hippo-update` to install it and see what changed. It replaces the Hippo files the new version changes, even ones you edited, and leaves your nodes and the settings in `config/my-settings/` alone. A `.gitignore` you edited keeps your lines and gets any of Hippo's that are missing. Run it on one machine only. On your other machines, pull the vault and run `bootstrap.py` again. [The releases page](https://github.com/jhigginsGH/hippo/releases) lists every version.
 
 ## Using it on another machine
 

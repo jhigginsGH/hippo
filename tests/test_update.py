@@ -274,6 +274,134 @@ class UpdateTests(UpdateTestCase):
         self.assertIn("rename yours first: extras\n", result.errors)
         self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
 
+    def test_file_of_hippos_where_a_folder_is_needed_is_replaced(self) -> None:
+        """A release may turn one of its files into a folder, even a file edited here."""
+        hippo.write_bytes(self.vault / "bin/tool.py", b"my tool\n")
+        self.commit_all()
+        del self.new_files["bin/tool.py"]
+        self.new_files["bin/tool.py/main.py"] = b"split tool\n"
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 0, result.errors)
+        self.assertEqual(self.read("bin/tool.py/main.py"), b"split tool\n")
+        self.assertIn("removed as no longer part of Hippo. Git history has your version:\n  bin/tool.py", result.output)
+
+    def test_setting_of_mine_where_a_folder_is_needed_stops_the_update(self) -> None:
+        """A settings file the release drops stays, so it still blocks a folder of its name."""
+        setting_path = "config/my-settings/shipped"
+        shipped_files = dict(self.installed_files)
+        shipped_files[setting_path] = b"{}\n"
+        hippo.write_bytes(self.vault / hippo.FILE_LIST_PATH, self.file_list(shipped_files))
+        hippo.write_bytes(self.vault / setting_path, b"{}\n")
+        self.commit_all()
+        self.new_files[f"{setting_path}/added.json"] = b"{}\n"
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn(f"rename yours first: {setting_path}\n", result.errors)
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+
+    def install_ignore_file(self) -> None:
+        """Make a .gitignore part of the installed version, as shipped."""
+        self.installed_files[".gitignore"] = b"*.pyc\n"
+        hippo.write_bytes(self.vault / ".gitignore", b"*.pyc\n")
+        hippo.write_bytes(self.vault / hippo.FILE_LIST_PATH, self.file_list(self.installed_files))
+        self.commit_all()
+
+    def edit_ignore_file(self, content: bytes) -> None:
+        """Commit my own .gitignore, with a file on disk that `private/` keeps out of git.
+
+        Args:
+            content: The .gitignore's content.
+        """
+        self.install_ignore_file()
+        hippo.write_bytes(self.vault / ".gitignore", content)
+        self.commit_all()
+        hippo.write_bytes(self.vault / "private/key.txt", b"secret\n")
+
+    def test_edited_ignore_file_gains_the_new_lines_above_mine(self) -> None:
+        """My lines stay last, so they win over the release's, and no line of the release's exposes a file."""
+        self.edit_ignore_file(b"*.pyc\nprivate/\n!keep.log\n")
+        self.new_files[".gitignore"] = b"# Tool litter\n*.pyc\n\n*.log\n!private/\n"
+        hippo.write_bytes(self.vault / "keep.log", b"kept\n")
+        self.commit_all()
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 0, result.errors)
+        self.assertEqual(self.read(".gitignore"), b"# Tool litter\n*.log\n*.pyc\nprivate/\n!keep.log\n")
+        self.assertIn("with Hippo's missing lines added above yours:\n  .gitignore\n", result.output)
+        hippo.write_bytes(self.vault / "new.log", b"noise\n")
+        status_text = self.git(self.vault, "status", "--porcelain")
+        self.assertNotIn("private", status_text)
+        self.assertNotIn("new.log", status_text)
+
+    def test_ignore_file_with_a_byte_order_mark_still_ignores_its_first_line(self) -> None:
+        """Lines added above a file saved by a Windows tool keep its line endings and its first rule working."""
+        self.edit_ignore_file(b"\xef\xbb\xbfprivate/\r\n*.pyc\r\n")
+        self.new_files[".gitignore"] = b"*.pyc\n*.log\n"
+        self.run_update()
+        self.assertEqual(self.read(".gitignore"), b"*.log\r\nprivate/\r\n*.pyc\r\n")
+        self.assertNotIn("private", self.git(self.vault, "status", "--porcelain"))
+
+    def test_removed_ignore_lines_are_restored(self) -> None:
+        """Hippo's own lines come back at every update, even when the release did not change the file."""
+        for my_content, restored_content in [(b"private/\n", b"*.pyc\nprivate/\n"), (None, b"*.pyc\n")]:
+            with self.subTest(my_content=my_content):
+                self.install_ignore_file()
+                if my_content is None:
+                    (self.vault / ".gitignore").unlink()
+                else:
+                    hippo.write_bytes(self.vault / ".gitignore", my_content)
+                self.commit_all()
+                self.new_files[".gitignore"] = b"*.pyc\n"
+                result = self.run_update()
+                self.assertEqual(result.exit_code, 0, result.errors)
+                self.assertEqual(self.read(".gitignore"), restored_content)
+                self.assertIn(":\n  .gitignore\n", result.output)
+                self.git(self.vault, "reset", "-q", "--hard")
+                self.git(self.vault, "clean", "-q", "-fd")
+
+    def test_new_file_that_an_ignore_rule_matches_is_staged(self) -> None:
+        """An ignored Hippo file still reaches the commit, but a setting of mine I ignore does not."""
+        self.edit_ignore_file(b"private/\nadded.*\n")
+        self.new_files["config/my-settings/added.json"] = b"{}\n"
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 0, result.errors)
+        self.git(self.vault, "add", "-A")
+        staged_text = self.git(self.vault, "diff", "--cached", "--name-only")
+        self.assertIn("bin/added.py", staged_text)
+        self.assertNotIn("config/my-settings/added.json", staged_text)
+
+    def test_failed_staging_stops_the_update(self) -> None:
+        """A vault whose new files cannot be staged never reports itself as updated."""
+        staging_failure = hippo.HippoError("could not stage the new files: index is locked")
+        with mock.patch.object(hippo, "stage_written_files", side_effect=staging_failure):
+            result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("stopped partway: could not stage the new files", result.errors)
+        self.assertEqual(hippo.installed_version(self.vault), "1.0.0")
+
+    def test_edited_ignore_file_that_lacks_nothing_is_not_mentioned(self) -> None:
+        """A line I already added myself is not added twice."""
+        self.edit_ignore_file(b"*.pyc\nprivate/\n*.log\n")
+        self.new_files[".gitignore"] = b"*.pyc\n*.log\n"
+        result = self.run_update()
+        self.assertEqual(self.read(".gitignore"), b"*.pyc\nprivate/\n*.log\n")
+        self.assertNotIn(".gitignore", result.output)
+
+    def test_edited_ignore_file_the_release_drops_is_kept_and_named(self) -> None:
+        """What I ignore stays out of git when Hippo stops shipping a .gitignore."""
+        self.edit_ignore_file(b"*.pyc\nprivate/\n")
+        result = self.run_update()
+        self.assertEqual(self.read(".gitignore"), b"*.pyc\nprivate/\n")
+        self.assertIn("kept, though no longer part of Hippo:\n  .gitignore\n", result.output)
+        self.assertNotIn("private", self.git(self.vault, "status", "--porcelain"))
+
+    def test_unedited_ignore_file_is_replaced(self) -> None:
+        """A .gitignore still as shipped takes the release's changes."""
+        self.install_ignore_file()
+        self.new_files[".gitignore"] = b"*.pyc\n*.log\n"
+        result = self.run_update()
+        self.assertEqual(self.read(".gitignore"), b"*.pyc\n*.log\n")
+        self.assertNotIn("Edited in this vault", result.output)
+
     def test_deleted_setting_of_mine_is_restored_and_named(self) -> None:
         """A settings file I deleted comes back with its default, even when the release did not change it."""
         setting_path = "config/my-settings/shipped.json"
