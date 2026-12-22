@@ -1032,6 +1032,22 @@ def is_in_folder(node: Node, folder_name: str) -> bool:
     return node.relative_path.startswith(folder_prefix)
 
 
+def is_blank_core_file(node: Node) -> bool:
+    """Tell whether a node is one of the user's core files, left blank.
+
+    A user with nothing to say in one can empty it, which keeps the core
+    index's import of it working. There is nothing in it to check.
+
+    Args:
+        node: The node to check.
+
+    Returns:
+        True for an empty core file, apart from Hippo's own rules.
+    """
+    is_own_core_file = is_in_folder(node, CORE_FOLDER) and node.relative_path != HIPPO_RULES_PATH
+    return is_own_core_file and node.full_text.strip() == ""
+
+
 def load_nodes(vault: Path, folder_names: Sequence[str]) -> List[Node]:
     """Read every markdown node under the given vault folders.
 
@@ -4349,6 +4365,8 @@ def command_lint(vault: Path, arguments: argparse.Namespace) -> int:
             # A notice is not a capture, so it carries none of a capture's frontmatter.
             errors.extend(research_notice_problems(vault, node))
             continue
+        if is_blank_core_file(node):
+            continue
         missing = missing_keys(node)
         if missing:
             missing_text = ", ".join(missing)
@@ -4420,7 +4438,8 @@ def command_lint(vault: Path, arguments: argparse.Namespace) -> int:
         can_be_orphan = is_in_folder(node, NODES_FOLDER) or is_in_folder(node, RESEARCH_FOLDER)
         if can_be_orphan and node.path not in linked_paths:
             warnings.append(f"{node.relative_path}: orphan (no links to or from it)")
-        if is_node_or_hub or is_in_folder(node, CORE_FOLDER):
+        is_core_file = is_in_folder(node, CORE_FOLDER)
+        if (is_node_or_hub or is_core_file) and not is_blank_core_file(node):
             titled_nodes.append(node)
 
     # Titles name subjects, so two active nodes with one title would answer one subject twice.
@@ -4495,6 +4514,8 @@ def command_confidence(vault: Path, arguments: argparse.Namespace) -> int:
     failure_count = 0
     review_count = 0
     for node in checked_nodes:
+        if is_blank_core_file(node):
+            continue
         for problem in check_guardrails(node.meta, confidence_config):
             print(f"FAIL   {node.relative_path}: {problem}")
             failure_count += 1
