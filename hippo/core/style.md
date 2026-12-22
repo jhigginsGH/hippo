@@ -3,7 +3,7 @@ title: Writing style
 type: preference
 tags: ["core", "writing"]
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-21
 author_model: human
 author_tool: Claude Code
 basis: stated

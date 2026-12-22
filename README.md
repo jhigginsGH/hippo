@@ -290,7 +290,8 @@ To remove all of it, run `python3 bootstrap.py --uninstall` (`py -3 bootstrap.py
 | `hippo/research/` | Saved research, with its sources |
 | `inbox/` | Captures waiting for `/hippo-ingest` |
 | `archive/` | Retired nodes, and what you turned down |
-| `bin/`, `harnesses/`, `skills/`, `config/`, `templates/`, `tests/`, `bootstrap.py`, `MANUAL.md`, `GLOSSARY.md`, `VERSION` | Hippo itself |
+| `config/my-settings/` | Your settings, which updates never replace |
+| `bin/`, `harnesses/`, `skills/`, the rest of `config/`, `templates/`, `tests/`, `bootstrap.py`, `MANUAL.md`, `GLOSSARY.md`, `VERSION` | Hippo itself |
 
 ## Privacy
 

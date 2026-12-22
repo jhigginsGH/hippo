@@ -3,7 +3,7 @@ title: About me
 type: preference
 tags: ["core"]
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-21
 author_model: human
 author_tool: Claude Code
 basis: stated
