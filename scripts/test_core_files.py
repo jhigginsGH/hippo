@@ -1,7 +1,8 @@
-"""Tests that every core file the setup interview fills in is really used by a session."""
+"""Tests that the core files are used by a session, and that the shipped settings match the built-in ones."""
 
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from typing import List
@@ -59,3 +60,18 @@ class CoreFileUseTests(unittest.TestCase):
         for file_name, _description in hippo.IMPORTED_CORE_FILES:
             checked_names.append(file_name)
         self.assertEqual(sorted(imported_names), sorted(checked_names))
+
+
+class ShippedSettingsTests(unittest.TestCase):
+    """Every place that states a default states the same one."""
+
+    def test_shipped_settings_are_the_built_in_defaults(self) -> None:
+        """config/settings.json holds each threshold at the value used without it."""
+        settings_text = (REPOSITORY_ROOT / "config" / "settings.json").read_text(encoding="utf-8")
+        self.assertEqual(json.loads(settings_text), hippo.DEFAULT_SETTINGS)
+
+    def test_readme_states_the_core_line_budget(self) -> None:
+        """The interview prompt gives the budget lint enforces."""
+        readme_text = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+        core_line_budget = hippo.DEFAULT_SETTINGS["core_line_budget"]
+        self.assertIn(f"must stay under {core_line_budget} lines", readme_text)

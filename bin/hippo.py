@@ -73,10 +73,35 @@ VAULT_FOLDERS = [
     "templates",
     "config",
 ]
+# The thresholds config/settings.json ships with, used for any it lacks: inbox reminders, size budgets and limits.
+DEFAULT_SETTINGS: Dict[str, int] = {
+    "inbox_reminder_items": 10,
+    "inbox_reminder_days": 7,
+    "core_line_budget": 200,
+    "node_line_limit": 60,
+    "pull_timeout_seconds": 4,
+    "search_result_limit": 8,
+    "transcript_scan_days": 30,
+    "hub_proposal_minimum_nodes": 3,
+}
 # Settings that belong to the user, one file each. An update adds a missing file and never replaces one.
 MY_SETTINGS_FOLDER = "config/my-settings"
-UPDATE_CHECK_SETTING_PATH = f"{MY_SETTINGS_FOLDER}/update-check.json"
-EXCLUDED_PROJECTS_SETTING_PATH = f"{MY_SETTINGS_FOLDER}/transcript-scan-excluded-projects.json"
+
+
+@dataclass(frozen=True)
+class MySetting:
+    """A setting that belongs to the user, kept in a file of its own."""
+
+    # The file's path inside the vault.
+    path_text: str
+    # The one key the file holds.
+    key: str
+
+
+UPDATE_CHECK_SETTING = MySetting(f"{MY_SETTINGS_FOLDER}/update-check.json", "update_check")
+EXCLUDED_PROJECTS_SETTING = MySetting(
+    f"{MY_SETTINGS_FOLDER}/transcript-scan-excluded-projects.json", "transcript_scan_excluded_projects"
+)
 # Saved research leaves a notice here, one per topic, so ingest files the topic under hubs and links it.
 RESEARCH_NOTICE_FOLDER = "inbox/research"
 RESEARCH_NOTICE_TYPE = "research-notice"
@@ -205,24 +230,6 @@ def default_models_config() -> Meta:
     return {"tiers": tiers, "default": "weak"}
 
 
-def default_settings() -> Meta:
-    """Return the built-in thresholds that are not about confidence.
-
-    Returns:
-        Inbox reminder thresholds and size budgets.
-    """
-    return {
-        "inbox_reminder_items": 10,
-        "inbox_reminder_days": 7,
-        "core_line_budget": 200,
-        "node_line_limit": 60,
-        "pull_timeout_seconds": 4,
-        "search_result_limit": 8,
-        "transcript_scan_days": 30,
-        "hub_proposal_minimum_nodes": 3,
-    }
-
-
 def parse_json_object(json_text: str) -> Meta:
     """Parse text that should hold one JSON object.
 
@@ -281,16 +288,29 @@ def load_config(vault: Path, file_name: str, defaults: Meta) -> Meta:
     return merged
 
 
-def read_my_setting(vault: Path, setting_path: str, key: str) -> Optional[JsonValue]:
-    """Read a setting that belongs to the user, kept in a file of its own that updates never replace.
+def load_settings(vault: Path) -> Meta:
+    """Load the thresholds that are not about confidence.
 
     Args:
         vault: The vault root.
-        setting_path: The file's path inside the vault.
-        key: The one setting the file holds.
 
     Returns:
-        The setting, or None when the file does not exist.
+        The built-in defaults with config/settings.json laid over them.
+    """
+    defaults: Meta = {}
+    defaults.update(DEFAULT_SETTINGS)
+    return load_config(vault, "settings.json", defaults)
+
+
+def read_my_setting(vault: Path, setting: MySetting) -> Optional[JsonValue]:
+    """Read a setting that belongs to the user.
+
+    Args:
+        vault: The vault root.
+        setting: The setting to read.
+
+    Returns:
+        The setting's value, or None when the file does not exist.
 
     Raises:
         HippoError: When the file exists but the setting cannot be read from
@@ -298,16 +318,16 @@ def read_my_setting(vault: Path, setting_path: str, key: str) -> Optional[JsonVa
     """
     try:
         # utf-8-sig also reads files that Windows tools start with a byte order mark.
-        file_text = (vault / setting_path).read_text(encoding="utf-8-sig")
+        file_text = (vault / setting.path_text).read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         return None
     except (OSError, UnicodeDecodeError) as error:
-        raise HippoError(f"could not read {setting_path}: {error}") from error
+        raise HippoError(f"could not read {setting.path_text}: {error}") from error
     file_values = parse_json_object(file_text)
-    setting = file_values.get(key)
-    if setting is None:
-        raise HippoError(f"{setting_path} does not hold a JSON object with a value for {key}")
-    return setting
+    setting_value = file_values.get(setting.key)
+    if setting_value is None:
+        raise HippoError(f"{setting.path_text} does not hold a JSON object with a value for {setting.key}")
+    return setting_value
 
 
 def is_update_check_on(vault: Path) -> bool:
@@ -322,12 +342,12 @@ def is_update_check_on(vault: Path) -> bool:
     Raises:
         HippoError: When the setting's file is not readable as true or false.
     """
-    setting = read_my_setting(vault, UPDATE_CHECK_SETTING_PATH, "update_check")
-    if setting is None:
+    is_check_on = read_my_setting(vault, UPDATE_CHECK_SETTING)
+    if is_check_on is None:
         return True
-    if not isinstance(setting, bool):
-        raise HippoError(f"update_check in {UPDATE_CHECK_SETTING_PATH} must be true or false")
-    return setting
+    if not isinstance(is_check_on, bool):
+        raise HippoError(f"{UPDATE_CHECK_SETTING.key} in {UPDATE_CHECK_SETTING.path_text} must be true or false")
+    return is_check_on
 
 
 def excluded_project_names(vault: Path) -> List[str]:
@@ -343,15 +363,15 @@ def excluded_project_names(vault: Path) -> List[str]:
         HippoError: When the setting's file is not readable as a list of
             names, since scanning anyway could read an excluded project.
     """
-    key = "transcript_scan_excluded_projects"
-    setting = read_my_setting(vault, EXCLUDED_PROJECTS_SETTING_PATH, key)
+    setting = EXCLUDED_PROJECTS_SETTING
+    project_names = read_my_setting(vault, setting)
     excluded_names: List[str] = []
-    if setting is None:
+    if project_names is None:
         return excluded_names
-    list_problem = f"{key} in {EXCLUDED_PROJECTS_SETTING_PATH} must be a list of project folder names"
-    if not isinstance(setting, list):
+    list_problem = f"{setting.key} in {setting.path_text} must be a list of project folder names"
+    if not isinstance(project_names, list):
         raise HippoError(list_problem)
-    for project_name in setting:
+    for project_name in project_names:
         if not isinstance(project_name, str):
             raise HippoError(list_problem)
         excluded_names.append(project_name.casefold())
@@ -393,6 +413,22 @@ def config_number(config: Meta, section: Optional[str], key: str, fallback: int)
     if setting is None:
         return fallback
     return setting
+
+
+def setting_number(settings: Meta, key: str) -> int:
+    """Read one of the thresholds in config/settings.json.
+
+    Args:
+        settings: The loaded settings.
+        key: The setting's name, which DEFAULT_SETTINGS must hold.
+
+    Returns:
+        The setting, or its built-in default when it is absent or not an integer.
+
+    Raises:
+        KeyError: When the setting has no built-in default.
+    """
+    return config_number(settings, None, key, DEFAULT_SETTINGS[key])
 
 
 # ---------------------------------------------------------------------------
@@ -3184,7 +3220,7 @@ def command_search(vault: Path, arguments: argparse.Namespace) -> int:
     """
     today = current_date()
     confidence_config = load_config(vault, "confidence.json", default_confidence_config())
-    settings = load_config(vault, "settings.json", default_settings())
+    settings = load_settings(vault)
     lead_threshold = config_number(confidence_config, "usage", "treat_as_lead_at_or_below", 5)
     words = search_query_words(arguments.terms)
     nodes = load_nodes(vault, KNOWLEDGE_FOLDERS)
@@ -3196,7 +3232,7 @@ def command_search(vault: Path, arguments: argparse.Namespace) -> int:
         return 0
     result_limit = arguments.limit
     if result_limit is None:
-        result_limit = config_number(settings, None, "search_result_limit", 8)
+        result_limit = setting_number(settings, "search_result_limit")
     groups = group_search_results(matching_nodes, result_limit, nodes)
     if groups is None:
         print(f"({len(matching_nodes)} more; narrow the terms or pass --limit)")
@@ -4286,10 +4322,10 @@ def command_lint(vault: Path, arguments: argparse.Namespace) -> int:
     Returns:
         0 when there are no errors (warnings alone pass), otherwise 1.
     """
-    settings = load_config(vault, "settings.json", default_settings())
+    settings = load_settings(vault)
     confidence_config = load_config(vault, "confidence.json", default_confidence_config())
-    node_line_limit = config_number(settings, None, "node_line_limit", 60)
-    core_line_budget = config_number(settings, None, "core_line_budget", 200)
+    node_line_limit = setting_number(settings, "node_line_limit")
+    core_line_budget = setting_number(settings, "core_line_budget")
     all_nodes = load_nodes(vault, KNOWLEDGE_FOLDERS + ["inbox", "archive"])
     knowledge_nodes = load_nodes(vault, KNOWLEDGE_FOLDERS)
     errors: List[str] = []
@@ -5783,11 +5819,11 @@ def run_session_start(vault: Path, hook_input: Meta, harness: Harness) -> Sessio
         The context lines and the notice.
     """
     is_run_by_hook = is_session_start_hook(hook_input)
-    settings = load_config(vault, "settings.json", default_settings())
+    settings = load_settings(vault)
     source = meta_text(hook_input, "source") or "startup"
     harness.remember_session(hook_input)
     if source == "startup":
-        fast_forward_vault(vault, config_number(settings, None, "pull_timeout_seconds", 4))
+        fast_forward_vault(vault, setting_number(settings, "pull_timeout_seconds"))
     working_directory = Path(meta_text(hook_input, "cwd") or os.getcwd())
     hub = find_project_hub(vault, working_directory)
     context_lines: List[str] = []
@@ -5808,8 +5844,8 @@ def run_session_start(vault: Path, hook_input: Meta, harness: Harness) -> Sessio
     if loading_warning:
         context_lines.append(loading_warning)
     inbox = inbox_state(vault, current_date())
-    item_threshold = config_number(settings, None, "inbox_reminder_items", 10)
-    day_threshold = config_number(settings, None, "inbox_reminder_days", 7)
+    item_threshold = setting_number(settings, "inbox_reminder_items")
+    day_threshold = setting_number(settings, "inbox_reminder_days")
     is_over_threshold = inbox.item_count >= item_threshold or inbox.oldest_age_days >= day_threshold
     if inbox.item_count > 0 and is_over_threshold:
         context_lines.append(
@@ -7217,7 +7253,7 @@ def transcript_window(vault: Path, settings: Meta, window_days: Optional[int]) -
         recorded_mark = read_transcript_mark(vault)
         if recorded_mark is not None:
             return TranscriptWindow(starts_at=recorded_mark, ends_at=ends_at, is_recordable=True)
-        look_back_days = config_number(settings, None, "transcript_scan_days", 30)
+        look_back_days = setting_number(settings, "transcript_scan_days")
     if look_back_days is None or look_back_days < 0:
         look_back_days = 0
     first_day = current_date() - datetime.timedelta(days=look_back_days)
@@ -7300,7 +7336,7 @@ def command_transcript_scan(vault: Path, arguments: argparse.Namespace) -> int:
     """
     if arguments.mark_scanned is not None:
         return record_transcript_mark(vault, arguments.mark_scanned)
-    settings = load_config(vault, "settings.json", default_settings())
+    settings = load_settings(vault)
     window = transcript_window(vault, settings, arguments.days)
     excluded_names = excluded_project_names(vault)
     scan_result = TranscriptScanResult(candidates=[], withheld_count=0)
