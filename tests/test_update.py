@@ -274,6 +274,76 @@ class UpdateTests(UpdateTestCase):
         self.assertIn("rename yours first: extras\n", result.errors)
         self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
 
+    def test_folder_of_mine_in_place_of_a_file_stops_the_update(self) -> None:
+        """A folder I put where one of Hippo's files was is found before anything is written."""
+        (self.vault / "bin/tool.py").unlink()
+        hippo.write_bytes(self.vault / "bin/tool.py/mine.txt", b"mine\n")
+        self.commit_all()
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("rename yours first: bin/tool.py\n", result.errors)
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+
+    def test_untracked_edit_stops_the_update_until_it_is_committed(self) -> None:
+        """An edit is only replaced or removed once git history can bring it back."""
+        edited_paths = ["bin/retired.py", "bin/tool.py"]
+        self.git(self.vault, "rm", "-q", "--cached", *edited_paths)
+        hippo.write_bytes(self.vault / ".git/info/exclude", b"bin/\n")
+        self.git(self.vault, "commit", "-q", "-m", "chore: untrack")
+        # Not valid UTF-8, as some Windows tools save text.
+        my_content = b"caf\xe9\r"
+        for path_text in edited_paths:
+            hippo.write_bytes(self.vault / path_text, my_content)
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+        refused_result = self.run_update()
+        self.assertEqual(refused_result.exit_code, 2)
+        self.assertIn("git may have no copy of your version", refused_result.errors)
+        for path_text in edited_paths:
+            self.assertIn(path_text, refused_result.errors)
+            self.assertEqual(self.read(path_text), my_content)
+        self.assertEqual(hippo.installed_version(self.vault), "1.0.0")
+        self.git(self.vault, "add", "--force", *edited_paths)
+        self.git(self.vault, "commit", "-q", "-m", "chore: keep my version")
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 0, result.errors)
+        self.assertEqual(self.read("bin/tool.py"), b"new tool\n")
+
+    def test_edit_behind_a_link_stops_the_update(self) -> None:
+        """Git keeps only where a link points, so an edit to an ignored file behind one has no copy."""
+        hippo.write_bytes(self.vault / ".git/info/exclude", b"private/\n")
+        target_path = self.vault / "private/tool.py"
+        hippo.write_bytes(target_path, b"my tool\n")
+        tool_path = self.vault / "bin/tool.py"
+        tool_path.unlink()
+        try:
+            tool_path.symlink_to(target_path)
+        except OSError:
+            self.skipTest("this system does not let the tests make links")
+        self.commit_all()
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("if you don't need your version: bin/tool.py\n", result.errors)
+        self.assertEqual(target_path.read_bytes(), b"my tool\n")
+
+    def test_file_hidden_from_git_status_stops_the_update_until_it_is_shown(self) -> None:
+        """An edit git was told not to notice is found, and following the advice clears the way."""
+        for flag in ["skip-worktree", "assume-unchanged"]:
+            with self.subTest(flag):
+                self.git(self.vault, "update-index", f"--{flag}", "bin/tool.py")
+                hippo.write_bytes(self.vault / "bin/tool.py", b"my edit\n")
+                self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+                refused_result = self.run_update()
+                self.assertEqual(refused_result.exit_code, 2)
+                self.assertIn("then update again: bin/tool.py\n", refused_result.errors)
+                self.assertEqual(self.read("bin/tool.py"), b"my edit\n")
+                self.git(self.vault, "update-index", "--no-skip-worktree", "bin/tool.py")
+                self.git(self.vault, "update-index", "--no-assume-unchanged", "bin/tool.py")
+                self.commit_all()
+                result = self.run_update()
+                self.assertEqual(result.exit_code, 0, result.errors)
+                self.git(self.vault, "reset", "-q", "--hard", "HEAD~1")
+                self.git(self.vault, "clean", "-q", "-fd")
+
     def test_file_of_hippos_where_a_folder_is_needed_is_replaced(self) -> None:
         """A release may turn one of its files into a folder, even a file edited here."""
         hippo.write_bytes(self.vault / "bin/tool.py", b"my tool\n")

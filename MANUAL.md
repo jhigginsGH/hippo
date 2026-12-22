@@ -183,6 +183,8 @@ When a new version is out, the "Hippo loaded" line says so. Run `/hippo-update` 
 
 An update never touches your nodes, inbox or archive, or the settings files in `config/my-settings/`. It does replace changes you made to Hippo's other files, including the rest of `config/`, whenever the new version changes the same file. The report names each one, and git history keeps your version. The one exception is a `.gitignore` you edited: it keeps your lines, so files you keep out of git are never committed, and the update adds back any line of Hippo's that is missing, above yours. A `.gitignore` you deleted comes back too.
 
+If you edited one of Hippo's files that git doesn't track, such as one you ignore, the update stops before it changes anything, since git has no copy to go back to. It names the file and says what to do.
+
 Update on one machine, then pull the vault and re-run bootstrap on the others.
 
 Each time Claude Code launches or resumes a session, Hippo checks GitHub for a new version, waiting at most 3 seconds. When a check fails, such as when you're offline, the version the last successful check found is used. Once a new version is found, each launch or resume mentions it until you update. To stop the check, set `update_check` to `false` in `config/my-settings/update-check.json`. `/hippo-update` still works.
