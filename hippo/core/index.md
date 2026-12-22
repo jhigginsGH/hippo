@@ -75,3 +75,4 @@ A claim resting on your own reasoning drops 1 if you are a standard-tier model a
 
 - A repo's `GLOSSARY.md`, ADRs and other docs stay in that repo. Hippo holds only personal and cross-project knowledge, and links to them.
 - The vault holds no secrets and no private data belonging to an employer or client.
+- `hippo update` runs only as a step of `/hippo-update`, which I start myself. When a new version is out, tell me to run it.

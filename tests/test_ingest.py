@@ -195,10 +195,35 @@ class TranscriptScanTests(VaultTestCase):
         Args:
             project_name: The project's folder name, as I would write it in the settings.
         """
-        settings_path = self.vault / "config" / "settings.json"
-        settings_path.write_text(
-            json.dumps({"transcript_scan_excluded_projects": [project_name]}), encoding="utf-8"
-        )
+        self.write_excluded_projects(json.dumps({"transcript_scan_excluded_projects": [project_name]}))
+
+    def write_excluded_projects(self, file_text: str) -> None:
+        """Write the vault's transcript exclude list.
+
+        Args:
+            file_text: The file's whole content.
+        """
+        setting_path = self.vault / "config/my-settings/transcript-scan-excluded-projects.json"
+        setting_path.parent.mkdir(parents=True, exist_ok=True)
+        setting_path.write_text(file_text, encoding="utf-8")
+
+    def test_unreadable_exclude_list_stops_the_scan(self) -> None:
+        """A typing mistake in the exclude list never lets an excluded project be scanned."""
+        self.write_session([self.user_entry("I told you to use tabs")])
+        broken_texts = [
+            '{"transcript_scan_excluded_projects": ["client-work",]}',
+            '{"transcript_scan_excluded_projects": "client-work"}',
+            '{"transcript_scan_excluded_projects": [1]}',
+            '{"excluded": ["client-work"]}',
+            "",
+        ]
+        for broken_text in broken_texts:
+            with self.subTest(broken_text):
+                self.write_excluded_projects(broken_text)
+                result = self.run_cli("transcript-scan")
+                self.assertEqual(result.exit_code, 2)
+                self.assertIn("transcript-scan-excluded-projects.json", result.errors)
+                self.assertNotIn("use tabs", result.output)
 
     def test_skips_sessions_in_a_subfolder_of_an_excluded_project(self) -> None:
         """A session in a subfolder or worktree of an excluded project is skipped too."""

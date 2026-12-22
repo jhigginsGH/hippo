@@ -6,7 +6,5 @@
   "pull_timeout_seconds": 4,
   "search_result_limit": 8,
   "transcript_scan_days": 30,
-  "transcript_scan_excluded_projects": [],
-  "hub_proposal_minimum_nodes": 3,
-  "update_check": true
+  "hub_proposal_minimum_nodes": 3
 }

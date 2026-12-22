@@ -29,7 +29,8 @@ EXPANDABLE_TEXT_TYPE = 2
 COMMAND_RULE = "Bash(hippo *)"
 # The allow rule older versions wrote, for the launcher in the config folder.
 LAUNCHER_RULE = "Bash(~/.claude/hippo-run *)"
-ASK_RULES = [
+# The ask rules version 0.1.1 and older installed.
+OLD_ASK_RULES = [
     "Bash(hippo update)",
     "Bash(hippo update *)",
     "Bash(*/hippo update)",
@@ -519,23 +520,48 @@ class SettingsTests(BootstrapTestCase):
         key_order = list(settings.keys())
         self.assertEqual(key_order, ["permissions", "hooks", "theme"])
 
-    def test_updating_hippo_asks_first(self) -> None:
-        """Installing new code prompts, though every other command is allowed; a second run adds nothing."""
+    def install_old_ask_rules(self) -> None:
+        """Install as version 0.1.1 did, with rules that asked before every `hippo update`."""
         self.install()
+        settings = self.read_settings()
+        permissions = settings["permissions"]
+        assert isinstance(permissions, dict)
+        own_rules = permissions.get("ask")
+        record_file = self.config / claude_install.STATE_FILE_NAME
+        record_values = json.loads(record_file.read_text(encoding="utf-8"))
+        if own_rules is None:
+            own_rules = []
+            record_values["created_keys"].append("ask")
+        permissions["ask"] = own_rules + OLD_ASK_RULES
+        self.write_settings(settings)
+        record_values["ask_rules"] = OLD_ASK_RULES
+        record_file.write_text(json.dumps(record_values), encoding="utf-8")
+
+    def test_updating_hippo_asks_nothing(self) -> None:
+        """No ask rule is installed, so `/hippo-update` runs without a prompt."""
         self.install()
         permissions = self.read_settings()["permissions"]
         assert isinstance(permissions, dict)
-        self.assertEqual(permissions["ask"], ASK_RULES)
+        self.assertNotIn("ask", permissions)
+
+    def test_old_ask_rules_are_removed(self) -> None:
+        """Installing over an older version takes out the ask rules it added, and the list it created."""
+        self.install_old_ask_rules()
+        self.install()
+        permissions = self.read_settings()["permissions"]
+        assert isinstance(permissions, dict)
+        self.assertNotIn("ask", permissions)
 
     def test_my_ask_rules_survive(self) -> None:
-        """Uninstall takes out only Hippo's ask rules, and leaves a list I wrote even when empty."""
+        """Install and uninstall take out only Hippo's ask rules, and leave a list I wrote even when empty."""
         for own_rules in (["Bash(git push *)"], []):
             own_settings: dict[str, object] = {"permissions": {"ask": list(own_rules)}}
             self.write_settings(own_settings)
+            self.install_old_ask_rules()
             self.install()
             permissions = self.read_settings()["permissions"]
             assert isinstance(permissions, dict)
-            self.assertEqual(permissions["ask"], own_rules + ASK_RULES)
+            self.assertEqual(permissions["ask"], own_rules)
             self.uninstall()
             self.assertEqual(self.read_settings(), own_settings)
 
