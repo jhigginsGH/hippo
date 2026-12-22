@@ -1,7 +1,7 @@
 {
   "inbox_reminder_items": 10,
   "inbox_reminder_days": 7,
-  "core_line_budget": 150,
+  "core_line_budget": 200,
   "node_line_limit": 60,
   "pull_timeout_seconds": 4,
   "search_result_limit": 8,

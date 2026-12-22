@@ -50,6 +50,13 @@ AnswerChange = Literal["reverses", "restates", ""]
 # The knowledge in active use lives under one folder, apart from the inbox, archive and tooling.
 KNOWLEDGE_ROOT = "hippo"
 CORE_FOLDER = f"{KNOWLEDGE_ROOT}/core"
+# The user's core files that hippo/core/index.md imports into every session, each with what a warning calls it.
+IMPORTED_CORE_FILES = [
+    ("my-rules.md", "personal rules"),
+    ("me.md", "personal details"),
+    ("style.md", "writing style rules"),
+    ("coding-standards.md", "coding standards"),
+]
 HUBS_FOLDER = f"{KNOWLEDGE_ROOT}/hubs"
 NODES_FOLDER = f"{KNOWLEDGE_ROOT}/nodes"
 RESEARCH_FOLDER = f"{KNOWLEDGE_ROOT}/research"
@@ -204,7 +211,7 @@ def default_settings() -> Meta:
     return {
         "inbox_reminder_items": 10,
         "inbox_reminder_days": 7,
-        "core_line_budget": 150,
+        "core_line_budget": 200,
         "node_line_limit": 60,
         "pull_timeout_seconds": 4,
         "search_result_limit": 8,
@@ -4014,12 +4021,29 @@ def core_loaded_lines(vault: Path) -> int:
     return rule_line_count
 
 
+def join_phrases(phrases: Sequence[str]) -> str:
+    """Join phrases the way a sentence lists them.
+
+    Args:
+        phrases: The phrases, at least one.
+
+    Returns:
+        The phrases separated by commas, with "and" before the last.
+    """
+    leading_phrases = phrases[:-1]
+    last_phrase = phrases[-1]
+    if not leading_phrases:
+        return last_phrase
+    leading_text = ", ".join(leading_phrases)
+    return f"{leading_text} and {last_phrase}"
+
+
 def import_warning(vault: Path, harness: Harness) -> str:
-    """Check that a harness's instructions file really loads the core rules and the coding standards.
+    """Check that a harness's instructions file really loads the core rules and every core file they import.
 
     Claude Code skips an `@` import it cannot load without saying so, so a
     moved vault folder or an old install would silently drop them. The
-    instructions file imports the core index, which imports the standards.
+    instructions file imports the core index, which imports the rest.
 
     Args:
         vault: The vault root.
@@ -4027,22 +4051,28 @@ def import_warning(vault: Path, harness: Harness) -> str:
 
     Returns:
         One line naming what does not load and the fix, or an empty string
-        when both load.
+        when everything loads. A core file that is neither imported nor in the
+        vault is not named.
     """
     instructions_path = harness.instructions_file()
     instructions_walk = walk_imports(instructions_path)
     core_index_path = core_file_path(vault, "index.md")
-    standards_path = core_file_path(vault, "coding-standards.md")
     is_core_index_unloaded = core_index_path.resolve() not in instructions_walk.loaded_paths
-    is_standards_unloaded = standards_path.is_file() and standards_path.resolve() not in instructions_walk.loaded_paths
     unloaded_parts: List[str] = []
     if is_core_index_unloaded:
         unloaded_parts.append("core rules")
-    if is_standards_unloaded:
-        unloaded_parts.append("coding standards")
+    relevant_names = [instructions_path.name, "index.md"]
+    unloaded_imports: List[str] = []
+    for file_name, description in IMPORTED_CORE_FILES:
+        relevant_names.append(file_name)
+        core_file = core_file_path(vault, file_name).resolve()
+        # An imported file the vault lacks is among the unloaded paths, so a lost file is reported too.
+        is_expected = core_file.is_file() or core_file in instructions_walk.unloaded_paths
+        if is_expected and core_file not in instructions_walk.loaded_paths:
+            unloaded_parts.append(description)
+            unloaded_imports.append(f"`@{file_name}`")
     if not unloaded_parts:
         return ""
-    relevant_names = [instructions_path.name, "index.md", "coding-standards.md"]
     unloaded_texts: List[str] = []
     for unloaded_path in instructions_walk.unloaded_paths:
         if unloaded_path.name in relevant_names:
@@ -4050,12 +4080,12 @@ def import_warning(vault: Path, harness: Harness) -> str:
     unloaded_detail = ""
     if unloaded_texts:
         unloaded_detail = " (cannot load " + ", ".join(unloaded_texts) + ")"
-    parts_text = " and ".join(unloaded_parts)
+    parts_text = join_phrases(unloaded_parts)
     if is_core_index_unloaded:
         fix_text = "Run `python3 bootstrap.py` in the vault to repoint the imports, and tell the user."
     else:
         fix_text = (
-            "Check that hippo/core/index.md imports `@coding-standards.md`, that the file is UTF-8 text, "
+            f"Check that hippo/core/index.md imports {join_phrases(unloaded_imports)}, that each exists as UTF-8 text, "
             f"and that {instructions_path.name} imports the core index within "
             f"{MAXIMUM_IMPORT_HOPS - 1} hops, and tell the user."
         )
@@ -4256,7 +4286,7 @@ def command_lint(vault: Path, arguments: argparse.Namespace) -> int:
     settings = load_config(vault, "settings.json", default_settings())
     confidence_config = load_config(vault, "confidence.json", default_confidence_config())
     node_line_limit = config_number(settings, None, "node_line_limit", 60)
-    core_line_budget = config_number(settings, None, "core_line_budget", 150)
+    core_line_budget = config_number(settings, None, "core_line_budget", 200)
     all_nodes = load_nodes(vault, KNOWLEDGE_FOLDERS + ["inbox", "archive"])
     knowledge_nodes = load_nodes(vault, KNOWLEDGE_FOLDERS)
     errors: List[str] = []
@@ -5691,7 +5721,7 @@ def session_start_notice(vault: Path, hub: Optional[Node], inbox_item_count: int
         vault: The vault root.
         hub: The project hub of the session's repository, or None.
         inbox_item_count: How many items wait in the inbox, research notices included.
-        has_loading_warning: Whether CLAUDE.md fails to load the core rules or coding standards.
+        has_loading_warning: Whether CLAUDE.md fails to load the core rules or a file they import.
 
     Returns:
         The notice, on one line.
@@ -5706,7 +5736,7 @@ def session_start_notice(vault: Path, hub: Optional[Node], inbox_item_count: int
         inbox_text = f"{inbox_item_count} inbox items"
     notice = f"Hippo loaded: vault {vault.as_posix()}, {hub_text}, {inbox_text}."
     if has_loading_warning:
-        notice += " Warning: Hippo core rules or coding standards are not loading; run `hippo context` for details."
+        notice += " Warning: some of Hippo's core files are not loading; run `hippo context` for details."
     return notice
 
 

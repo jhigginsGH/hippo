@@ -1,0 +1,61 @@
+"""Tests that every core file the setup interview fills in is really used by a session."""
+
+from __future__ import annotations
+
+import re
+import unittest
+from typing import List
+
+import build_file_list
+
+REPOSITORY_ROOT = build_file_list.REPOSITORY_ROOT
+hippo = build_file_list.load_hippo()
+CORE_FOLDER_PATH = REPOSITORY_ROOT / hippo.CORE_FOLDER
+# How the interview prompt in the README heads each file, such as "FILE 1: hippo/core/me.md, ABOUT ME".
+INTERVIEW_FILE_PATTERN = re.compile(r"^FILE \d+: hippo/core/([a-z-]+\.md),", re.MULTILINE)
+
+
+class CoreFileUseTests(unittest.TestCase):
+    """An interview answer is loaded into every session, or the core rules say when to read it."""
+
+    def interview_file_names(self) -> List[str]:
+        """List the core files the interview prompt fills in.
+
+        Returns:
+            The file names, in the prompt's order.
+        """
+        readme_text = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+        file_names: List[str] = INTERVIEW_FILE_PATTERN.findall(readme_text)
+        return file_names
+
+    def test_interview_covers_every_core_file(self) -> None:
+        """The interview fills in each core file but Hippo's own index."""
+        core_file_names: List[str] = []
+        for core_path in CORE_FOLDER_PATH.glob("*.md"):
+            if core_path.name != "index.md":
+                core_file_names.append(core_path.name)
+        self.assertEqual(sorted(self.interview_file_names()), sorted(core_file_names))
+
+    def test_every_interview_file_is_loaded_or_has_a_trigger(self) -> None:
+        """No interview file depends on a search happening to find it."""
+        index_path = CORE_FOLDER_PATH / "index.md"
+        index_text = index_path.read_text(encoding="utf-8")
+        loaded_paths = hippo.walk_imports(index_path).loaded_paths
+        for file_name in self.interview_file_names():
+            with self.subTest(file_name):
+                core_path = CORE_FOLDER_PATH / file_name
+                is_loaded = core_path.resolve() in loaded_paths
+                has_trigger = f"Read `hippo/core/{file_name}`" in index_text
+                self.assertTrue(is_loaded or has_trigger, f"index.md neither imports {file_name} nor says when to read it")
+
+    def test_session_start_checks_every_import(self) -> None:
+        """The loading warning covers exactly the files the index imports."""
+        index_path = CORE_FOLDER_PATH / "index.md"
+        imported_names: List[str] = []
+        for loaded_path in hippo.walk_imports(index_path).loaded_paths:
+            if loaded_path != index_path.resolve():
+                imported_names.append(loaded_path.name)
+        checked_names: List[str] = []
+        for file_name, _description in hippo.IMPORTED_CORE_FILES:
+            checked_names.append(file_name)
+        self.assertEqual(sorted(imported_names), sorted(checked_names))
