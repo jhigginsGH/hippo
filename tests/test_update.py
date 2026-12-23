@@ -192,48 +192,307 @@ class UpdateTests(UpdateTestCase):
         self.assertEqual(self.read(hippo.FILE_LIST_PATH), self.file_list(self.new_files))
         self.assertNotEqual(self.git(self.vault, "status", "--porcelain"), "")
 
-    def test_edited_file_is_kept_and_its_new_version_set_aside(self) -> None:
-        """A file edited here that the release also changes is left to merge."""
+    def test_edited_file_is_replaced_and_named(self) -> None:
+        """A file edited here that the release also changes is brought to the new version."""
         hippo.write_bytes(self.vault / "bin/tool.py", b"my tool\n")
         self.commit_all()
         result = self.run_update()
         self.assertEqual(result.exit_code, 0, result.errors)
-        self.assertEqual(self.read("bin/tool.py"), b"my tool\n")
-        self.assertIn("bin/tool.py  new version:", result.output)
-        self.assertEqual(self.read(".git/hippo-update/bin/tool.py"), b"new tool\n")
+        self.assertEqual(self.read("bin/tool.py"), b"new tool\n")
+        self.assertIn("Edited in this vault, and replaced. Git history has your version:\n  bin/tool.py", result.output)
+
+    def test_edited_shared_settings_are_replaced(self) -> None:
+        """The settings outside `config/my-settings` are Hippo's own."""
+        hippo.write_bytes(self.vault / "config/settings.json", b'{"search_result_limit": 3}\n')
+        self.commit_all()
+        self.new_files["config/settings.json"] = b'{"search_result_limit": 9}\n'
+        self.run_update()
+        self.assertEqual(self.read("config/settings.json"), b'{"search_result_limit": 9}\n')
+
+    def test_my_settings_are_added_but_never_replaced_or_removed(self) -> None:
+        """A settings file of mine survives a release that changes, first adds or drops it."""
+        changed_path = "config/my-settings/changed.json"
+        dropped_path = "config/my-settings/dropped.json"
+        taken_path = "config/my-settings/taken.json"
+        added_path = "config/my-settings/added.json"
+        shipped_files = dict(self.installed_files)
+        shipped_files[changed_path] = b"{}\n"
+        shipped_files[dropped_path] = b"{}\n"
+        hippo.write_bytes(self.vault / hippo.FILE_LIST_PATH, self.file_list(shipped_files))
+        # Still as shipped, so only the folder's rule protects it.
+        hippo.write_bytes(self.vault / changed_path, b"{}\n")
+        hippo.write_bytes(self.vault / dropped_path, b"{}\n")
+        hippo.write_bytes(self.vault / taken_path, b"mine\n")
+        self.commit_all()
+        for path_text in [changed_path, taken_path, added_path]:
+            self.new_files[path_text] = b"new default\n"
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 0, result.errors)
+        self.assertEqual(self.read(changed_path), b"{}\n")
+        self.assertEqual(self.read(dropped_path), b"{}\n")
+        self.assertEqual(self.read(taken_path), b"mine\n")
+        self.assertEqual(self.read(added_path), b"new default\n")
+
+    def test_notes_come_after_the_install(self) -> None:
+        """The release notes are the last thing an update prints."""
+        result = self.run_update()
+        self.assertLess(result.output.index("are now at 1.1.0"), result.output.index("Adds a thing."))
 
     def test_edited_file_the_release_leaves_alone_is_not_mentioned(self) -> None:
-        """An edit needs no merge when the release has nothing new for the file."""
-        hippo.write_bytes(self.vault / "config/settings.json", b'{"update_check": false}\n')
+        """An edit stays when the release has nothing new for the file."""
+        hippo.write_bytes(self.vault / "config/settings.json", b'{"search_result_limit": 3}\n')
         self.commit_all()
         result = self.run_update()
-        self.assertEqual(self.read("config/settings.json"), b'{"update_check": false}\n')
+        self.assertEqual(self.read("config/settings.json"), b'{"search_result_limit": 3}\n')
         self.assertNotIn("config/settings.json", result.output)
 
-    def test_edited_file_the_release_drops_is_kept(self) -> None:
-        """A dropped file is deleted only when it was not edited."""
+    def test_edited_file_the_release_drops_is_removed_and_named(self) -> None:
+        """A dropped file goes even when it was edited."""
         hippo.write_bytes(self.vault / "bin/retired.py", b"mine\n")
         self.commit_all()
         result = self.run_update()
-        self.assertEqual(self.read("bin/retired.py"), b"mine\n")
-        self.assertIn("no longer part of Hippo", result.output)
+        self.assertFalse((self.vault / "bin/retired.py").exists())
+        self.assertIn("removed as no longer part of Hippo. Git history has your version:\n  bin/retired.py", result.output)
 
-    def test_file_of_mine_at_a_new_path_is_kept(self) -> None:
-        """A release adding a file where one of mine is does not overwrite it."""
+    def test_file_of_mine_at_a_new_path_stops_the_update(self) -> None:
+        """A release adding a file where one of mine is changes nothing."""
         hippo.write_bytes(self.vault / "bin/added.py", b"mine\n")
         self.commit_all()
-        self.run_update()
-        self.assertEqual(self.read("bin/added.py"), b"mine\n")
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("bin/added.py", result.errors)
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
 
-    def test_deleted_file_is_not_brought_back(self) -> None:
-        """A Hippo file deleted here stays deleted, and is listed only when the release changes it."""
+    def test_file_of_mine_where_a_folder_is_needed_stops_the_update(self) -> None:
+        """A file of mine standing in for a new folder is found before anything is written."""
+        hippo.write_bytes(self.vault / "extras", b"mine\n")
+        self.commit_all()
+        self.new_files["extras/added.py"] = b"added\n"
+        self.new_files["extras/deeper/added.py"] = b"added\n"
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("rename yours first: extras\n", result.errors)
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+
+    def test_folder_of_mine_in_place_of_a_file_stops_the_update(self) -> None:
+        """A folder I put where one of Hippo's files was is found before anything is written."""
+        (self.vault / "bin/tool.py").unlink()
+        hippo.write_bytes(self.vault / "bin/tool.py/mine.txt", b"mine\n")
+        self.commit_all()
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("rename yours first: bin/tool.py\n", result.errors)
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+
+    def test_untracked_edit_stops_the_update_until_it_is_committed(self) -> None:
+        """An edit is only replaced or removed once git history can bring it back."""
+        edited_paths = ["bin/retired.py", "bin/tool.py"]
+        self.git(self.vault, "rm", "-q", "--cached", *edited_paths)
+        hippo.write_bytes(self.vault / ".git/info/exclude", b"bin/\n")
+        self.git(self.vault, "commit", "-q", "-m", "chore: untrack")
+        # Not valid UTF-8, as some Windows tools save text.
+        my_content = b"caf\xe9\r"
+        for path_text in edited_paths:
+            hippo.write_bytes(self.vault / path_text, my_content)
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+        refused_result = self.run_update()
+        self.assertEqual(refused_result.exit_code, 2)
+        self.assertIn("git may have no copy of your version", refused_result.errors)
+        for path_text in edited_paths:
+            self.assertIn(path_text, refused_result.errors)
+            self.assertEqual(self.read(path_text), my_content)
+        self.assertEqual(hippo.installed_version(self.vault), "1.0.0")
+        self.git(self.vault, "add", "--force", *edited_paths)
+        self.git(self.vault, "commit", "-q", "-m", "chore: keep my version")
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 0, result.errors)
+        self.assertEqual(self.read("bin/tool.py"), b"new tool\n")
+
+    def test_edit_behind_a_link_stops_the_update(self) -> None:
+        """Git keeps only where a link points, so an edit to an ignored file behind one has no copy."""
+        hippo.write_bytes(self.vault / ".git/info/exclude", b"private/\n")
+        target_path = self.vault / "private/tool.py"
+        hippo.write_bytes(target_path, b"my tool\n")
+        tool_path = self.vault / "bin/tool.py"
+        tool_path.unlink()
+        try:
+            tool_path.symlink_to(target_path)
+        except OSError:
+            self.skipTest("this system does not let the tests make links")
+        self.commit_all()
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("if you don't need your version: bin/tool.py\n", result.errors)
+        self.assertEqual(target_path.read_bytes(), b"my tool\n")
+
+    def test_file_hidden_from_git_status_stops_the_update_until_it_is_shown(self) -> None:
+        """An edit git was told not to notice is found, and following the advice clears the way."""
+        for flag in ["skip-worktree", "assume-unchanged"]:
+            with self.subTest(flag):
+                self.git(self.vault, "update-index", f"--{flag}", "bin/tool.py")
+                hippo.write_bytes(self.vault / "bin/tool.py", b"my edit\n")
+                self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+                refused_result = self.run_update()
+                self.assertEqual(refused_result.exit_code, 2)
+                self.assertIn("then update again: bin/tool.py\n", refused_result.errors)
+                self.assertEqual(self.read("bin/tool.py"), b"my edit\n")
+                self.git(self.vault, "update-index", "--no-skip-worktree", "bin/tool.py")
+                self.git(self.vault, "update-index", "--no-assume-unchanged", "bin/tool.py")
+                self.commit_all()
+                result = self.run_update()
+                self.assertEqual(result.exit_code, 0, result.errors)
+                self.git(self.vault, "reset", "-q", "--hard", "HEAD~1")
+                self.git(self.vault, "clean", "-q", "-fd")
+
+    def test_file_of_hippos_where_a_folder_is_needed_is_replaced(self) -> None:
+        """A release may turn one of its files into a folder, even a file edited here."""
+        hippo.write_bytes(self.vault / "bin/tool.py", b"my tool\n")
+        self.commit_all()
+        del self.new_files["bin/tool.py"]
+        self.new_files["bin/tool.py/main.py"] = b"split tool\n"
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 0, result.errors)
+        self.assertEqual(self.read("bin/tool.py/main.py"), b"split tool\n")
+        self.assertIn("removed as no longer part of Hippo. Git history has your version:\n  bin/tool.py", result.output)
+
+    def test_setting_of_mine_where_a_folder_is_needed_stops_the_update(self) -> None:
+        """A settings file the release drops stays, so it still blocks a folder of its name."""
+        setting_path = "config/my-settings/shipped"
+        shipped_files = dict(self.installed_files)
+        shipped_files[setting_path] = b"{}\n"
+        hippo.write_bytes(self.vault / hippo.FILE_LIST_PATH, self.file_list(shipped_files))
+        hippo.write_bytes(self.vault / setting_path, b"{}\n")
+        self.commit_all()
+        self.new_files[f"{setting_path}/added.json"] = b"{}\n"
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn(f"rename yours first: {setting_path}\n", result.errors)
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+
+    def install_ignore_file(self) -> None:
+        """Make a .gitignore part of the installed version, as shipped."""
+        self.installed_files[".gitignore"] = b"*.pyc\n"
+        hippo.write_bytes(self.vault / ".gitignore", b"*.pyc\n")
+        hippo.write_bytes(self.vault / hippo.FILE_LIST_PATH, self.file_list(self.installed_files))
+        self.commit_all()
+
+    def edit_ignore_file(self, content: bytes) -> None:
+        """Commit my own .gitignore, with a file on disk that `private/` keeps out of git.
+
+        Args:
+            content: The .gitignore's content.
+        """
+        self.install_ignore_file()
+        hippo.write_bytes(self.vault / ".gitignore", content)
+        self.commit_all()
+        hippo.write_bytes(self.vault / "private/key.txt", b"secret\n")
+
+    def test_edited_ignore_file_gains_the_new_lines_above_mine(self) -> None:
+        """My lines stay last, so they win over the release's, and no line of the release's exposes a file."""
+        self.edit_ignore_file(b"*.pyc\nprivate/\n!keep.log\n")
+        self.new_files[".gitignore"] = b"# Tool litter\n*.pyc\n\n*.log\n!private/\n"
+        hippo.write_bytes(self.vault / "keep.log", b"kept\n")
+        self.commit_all()
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 0, result.errors)
+        self.assertEqual(self.read(".gitignore"), b"# Tool litter\n*.log\n*.pyc\nprivate/\n!keep.log\n")
+        self.assertIn("with Hippo's missing lines added above yours:\n  .gitignore\n", result.output)
+        hippo.write_bytes(self.vault / "new.log", b"noise\n")
+        status_text = self.git(self.vault, "status", "--porcelain")
+        self.assertNotIn("private", status_text)
+        self.assertNotIn("new.log", status_text)
+
+    def test_ignore_file_with_a_byte_order_mark_still_ignores_its_first_line(self) -> None:
+        """Lines added above a file saved by a Windows tool keep its line endings and its first rule working."""
+        self.edit_ignore_file(b"\xef\xbb\xbfprivate/\r\n*.pyc\r\n")
+        self.new_files[".gitignore"] = b"*.pyc\n*.log\n"
+        self.run_update()
+        self.assertEqual(self.read(".gitignore"), b"*.log\r\nprivate/\r\n*.pyc\r\n")
+        self.assertNotIn("private", self.git(self.vault, "status", "--porcelain"))
+
+    def test_removed_ignore_lines_are_restored(self) -> None:
+        """Hippo's own lines come back at every update, even when the release did not change the file."""
+        for my_content, restored_content in [(b"private/\n", b"*.pyc\nprivate/\n"), (None, b"*.pyc\n")]:
+            with self.subTest(my_content=my_content):
+                self.install_ignore_file()
+                if my_content is None:
+                    (self.vault / ".gitignore").unlink()
+                else:
+                    hippo.write_bytes(self.vault / ".gitignore", my_content)
+                self.commit_all()
+                self.new_files[".gitignore"] = b"*.pyc\n"
+                result = self.run_update()
+                self.assertEqual(result.exit_code, 0, result.errors)
+                self.assertEqual(self.read(".gitignore"), restored_content)
+                self.assertIn(":\n  .gitignore\n", result.output)
+                self.git(self.vault, "reset", "-q", "--hard")
+                self.git(self.vault, "clean", "-q", "-fd")
+
+    def test_new_file_that_an_ignore_rule_matches_is_staged(self) -> None:
+        """An ignored Hippo file still reaches the commit, but a setting of mine I ignore does not."""
+        self.edit_ignore_file(b"private/\nadded.*\n")
+        self.new_files["config/my-settings/added.json"] = b"{}\n"
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 0, result.errors)
+        self.git(self.vault, "add", "-A")
+        staged_text = self.git(self.vault, "diff", "--cached", "--name-only")
+        self.assertIn("bin/added.py", staged_text)
+        self.assertNotIn("config/my-settings/added.json", staged_text)
+
+    def test_failed_staging_stops_the_update(self) -> None:
+        """A vault whose new files cannot be staged never reports itself as updated."""
+        staging_failure = hippo.HippoError("could not stage the new files: index is locked")
+        with mock.patch.object(hippo, "stage_written_files", side_effect=staging_failure):
+            result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("stopped partway: could not stage the new files", result.errors)
+        self.assertEqual(hippo.installed_version(self.vault), "1.0.0")
+
+    def test_edited_ignore_file_that_lacks_nothing_is_not_mentioned(self) -> None:
+        """A line I already added myself is not added twice."""
+        self.edit_ignore_file(b"*.pyc\nprivate/\n*.log\n")
+        self.new_files[".gitignore"] = b"*.pyc\n*.log\n"
+        result = self.run_update()
+        self.assertEqual(self.read(".gitignore"), b"*.pyc\nprivate/\n*.log\n")
+        self.assertNotIn(".gitignore", result.output)
+
+    def test_edited_ignore_file_the_release_drops_is_kept_and_named(self) -> None:
+        """What I ignore stays out of git when Hippo stops shipping a .gitignore."""
+        self.edit_ignore_file(b"*.pyc\nprivate/\n")
+        result = self.run_update()
+        self.assertEqual(self.read(".gitignore"), b"*.pyc\nprivate/\n")
+        self.assertIn("kept, though no longer part of Hippo:\n  .gitignore\n", result.output)
+        self.assertNotIn("private", self.git(self.vault, "status", "--porcelain"))
+
+    def test_unedited_ignore_file_is_replaced(self) -> None:
+        """A .gitignore still as shipped takes the release's changes."""
+        self.install_ignore_file()
+        self.new_files[".gitignore"] = b"*.pyc\n*.log\n"
+        result = self.run_update()
+        self.assertEqual(self.read(".gitignore"), b"*.pyc\n*.log\n")
+        self.assertNotIn("Edited in this vault", result.output)
+
+    def test_deleted_setting_of_mine_is_restored_and_named(self) -> None:
+        """A settings file I deleted comes back with its default, even when the release did not change it."""
+        setting_path = "config/my-settings/shipped.json"
+        self.new_files[setting_path] = b"{}\n"
+        shipped_files = dict(self.installed_files)
+        shipped_files[setting_path] = b"{}\n"
+        hippo.write_bytes(self.vault / hippo.FILE_LIST_PATH, self.file_list(shipped_files))
+        self.commit_all()
+        result = self.run_update()
+        self.assertEqual(self.read(setting_path), b"{}\n")
+        self.assertIn(f"Deleted from this vault, and restored:\n  {setting_path}", result.output)
+
+    def test_deleted_file_is_restored_when_the_release_changes_it(self) -> None:
+        """A Hippo file deleted here comes back with a change to it, and otherwise stays deleted."""
         (self.vault / "bin/tool.py").unlink()
         (self.vault / "config/settings.json").unlink()
         self.commit_all()
         result = self.run_update()
-        self.assertFalse((self.vault / "bin/tool.py").exists())
+        self.assertEqual(self.read("bin/tool.py"), b"new tool\n")
         self.assertFalse((self.vault / "config/settings.json").exists())
-        self.assertIn("bin/tool.py  new version:", result.output)
+        self.assertIn("Deleted from this vault, and restored:\n  bin/tool.py", result.output)
         self.assertNotIn("config/settings.json", result.output)
 
     def test_update_that_stops_partway_is_not_reported_as_installed(self) -> None:
@@ -387,8 +646,7 @@ class UpdateNoticeTests(UpdateTestCase):
         Returns:
             The notice, or an empty string.
         """
-        settings = hippo.load_config(self.vault, "settings.json", hippo.default_settings())
-        notice = hippo.update_notice(self.vault, settings)
+        notice = hippo.update_notice(self.vault)
         self.assertIsInstance(notice, str)
         return str(notice)
 
@@ -475,9 +733,24 @@ class UpdateNoticeTests(UpdateTestCase):
     def test_setting_turns_it_off(self) -> None:
         """`update_check` set to false stops the lookup and the notice."""
         self.find_release("1.1.0")
-        hippo.write_bytes(self.vault / "config/settings.json", b'{"update_check": false}\n')
+        hippo.write_bytes(self.vault / "config/my-settings/update-check.json", b'{"update_check": false}\n')
         self.assertEqual(self.notice(), "")
         self.assertEqual(self.server.lookup_count(), 0)
+
+    def test_unreadable_setting_is_mentioned_and_never_looks(self) -> None:
+        """A typing mistake while turning the check off does not leave it on, nor fail session start."""
+        self.find_release("1.1.0")
+        for broken_text in [b"{update_check: false}", b'{"update_check": "false"}', b"\xff\xfe{\x00"]:
+            with self.subTest(broken_text):
+                hippo.write_bytes(self.vault / "config/my-settings/update-check.json", broken_text)
+                self.assertIn("update-check.json", self.notice())
+                self.assertEqual(self.server.lookup_count(), 0)
+
+    def test_setting_with_a_byte_order_mark_is_read(self) -> None:
+        """Windows tools may start the file with a byte order mark."""
+        self.find_release("1.1.0")
+        hippo.write_bytes(self.vault / "config/my-settings/update-check.json", b'\xef\xbb\xbf{"update_check": false}')
+        self.assertEqual(self.notice(), "")
 
     def test_vault_not_made_from_the_template_never_looks(self) -> None:
         """Hippo's source vault has nothing to update from."""

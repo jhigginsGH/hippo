@@ -75,6 +75,17 @@ class ShippedPathsTests(unittest.TestCase):
         self.assertIn("notes/todo.md", str(raised.exception))
 
 
+class IgnoreFileTests(unittest.TestCase):
+    """What the shipped ignore file may hold."""
+
+    def test_no_line_brings_a_file_back_into_git(self) -> None:
+        """A line starting with "!" could expose a file a user ignores elsewhere, and an update commits everything."""
+        ignore_content = (build_file_list.REPOSITORY_ROOT / hippo.IGNORE_FILE_PATH).read_bytes()
+        for line in hippo.ignore_file_lines(ignore_content):
+            with self.subTest(line):
+                self.assertFalse(line.startswith("!"))
+
+
 class BuildFileListTests(unittest.TestCase):
     """Building and checking the list in a real repository."""
 

@@ -32,6 +32,8 @@ SHIPPED_PATHS = [
     "bootstrap.py",
     "config/confidence.json",
     "config/models.json",
+    # An update adds these where they are missing, and never replaces one.
+    "config/my-settings/",
     "config/settings.json",
     "harnesses/",
     "hippo/core/index.md",

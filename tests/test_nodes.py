@@ -1146,7 +1146,7 @@ class LintTests(VaultTestCase):
         self.write_node("hippo/nodes/twin-b.md", {"title": "Use pnpm, not npm"}, "B.\n")
         secret_body = "key AKIA" + "ABCDEFGHIJKLMNOP\n"
         self.write_node("hippo/nodes/leaky.md", {"title": "Leaky"}, secret_body)
-        core_body = "rule\n" * 170
+        core_body = "rule\n" * 220
         self.write_node("hippo/core/index.md", {"title": "Core"}, core_body)
         result = self.run_cli("lint")
         self.assertNotEqual(result.exit_code, 0)
@@ -1258,6 +1258,29 @@ class LintTests(VaultTestCase):
         result = self.run_cli("lint")
         self.assertNotEqual(result.exit_code, 0)
         self.assertIn("hippo/nodes/blank.md: missing frontmatter: author_model, author_tool", result.output)
+
+    def test_blank_core_file_passes(self) -> None:
+        """Emptying a core file I do not use is fine, and links to it still work."""
+        self.write_node("hippo/nodes/me.md", {"title": "Me"}, "See [[style]].\n")
+        for file_name, blank_text in [("style.md", ""), ("workflow.md", "\n\n")]:
+            blank_path = self.vault / "hippo" / "core" / file_name
+            blank_path.parent.mkdir(parents=True, exist_ok=True)
+            blank_path.write_text(blank_text, encoding="utf-8")
+        self.write_node("hippo/nodes/writing.md", {"title": "Style"}, "See [[me]].\n")
+        for command in ["lint", "confidence"]:
+            with self.subTest(command):
+                result = self.run_cli(command)
+                self.assertEqual(result.exit_code, 0, result.output)
+
+    def test_blank_file_of_any_other_kind_fails_lint(self) -> None:
+        """Only the user's own core files may be blank, not Hippo's rules or a node."""
+        for blank_name in ["hippo/core/index.md", "hippo/nodes/empty.md"]:
+            blank_path = self.vault / blank_name
+            blank_path.parent.mkdir(parents=True, exist_ok=True)
+            blank_path.write_text("", encoding="utf-8")
+        result = self.run_cli("lint")
+        self.assertIn("hippo/core/index.md: missing frontmatter", result.output)
+        self.assertIn("hippo/nodes/empty.md: missing frontmatter", result.output)
 
     def test_due_status_is_only_valid_on_research(self) -> None:
         """A personal node never expires, so it cannot be marked due."""

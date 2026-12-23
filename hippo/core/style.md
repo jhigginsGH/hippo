@@ -3,7 +3,7 @@ title: Writing style
 type: preference
 tags: ["core", "writing"]
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-21
 author_model: human
 author_tool: Claude Code
 basis: stated
@@ -15,4 +15,4 @@ scope: global
 
 # Writing style
 
-Nothing here yet. The README's interview prompt fills this in: how I like prose for people written. Read before writing docs, READMEs, commit messages and PR bodies.
+Nothing here yet. The README's interview prompt fills this in: how I like prose for people written. Loaded into every session.

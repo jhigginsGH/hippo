@@ -3,7 +3,7 @@ title: Hippo core rules
 type: preference
 tags: ["hippo", "core"]
 created: 2026-12-08
-updated: 2026-12-16
+updated: 2026-12-21
 author_model: human
 author_tool: Claude Code
 basis: stated
@@ -21,6 +21,14 @@ This node holds Hippo's own rules. My personal rules for every session are in `m
 
 @my-rules.md
 
+Who I am, and how I like to work with you and be spoken to. Follow it in every reply:
+
+@me.md
+
+Follow my writing style whenever you write prose for people (docs, READMEs, commit messages, PR bodies):
+
+@style.md
+
 Follow my coding standards whenever you write or edit code:
 
 @coding-standards.md
@@ -29,8 +37,11 @@ Follow my coding standards whenever you write or edit code:
 
 - Use the `hippo` skill before assuming anything about my preferences, a past decision, another project of mine, or "how do I usually...".
 - Before asking me a question, check whether Hippo already answers it; ask only what it does not.
-- Before deciding whether knowledge belongs in a repo's docs or in Hippo, read `hippo/core/workflow.md`.
-- Before writing prose for people (docs, READMEs, commit messages, PR bodies), read `hippo/core/style.md` and follow it.
+- Read `hippo/core/workflow.md` before the first of these in a session, and again after a compaction, then follow it throughout:
+  - planning or starting a piece of work;
+  - creating a branch, committing, opening a pull request or reviewing code;
+  - choosing which skill to use;
+  - deciding whether knowledge belongs in a repo's docs or in Hippo.
 - A node at confidence 5 or below is a lead: say so, and verify it before relying on it.
 
 ## Capture
@@ -75,3 +86,4 @@ A claim resting on your own reasoning drops 1 if you are a standard-tier model a
 
 - A repo's `GLOSSARY.md`, ADRs and other docs stay in that repo. Hippo holds only personal and cross-project knowledge, and links to them.
 - The vault holds no secrets and no private data belonging to an employer or client.
+- `hippo update` runs only as a step of `/hippo-update`, which I start myself. When a new version is out, tell me to run it.

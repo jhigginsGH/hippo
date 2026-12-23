@@ -8,7 +8,8 @@ Hippo is your knowledge vault: markdown files, called **nodes**, about you, your
 
 **What runs on its own**
 
-- Every session loads Hippo's core rules (`hippo/core/index.md`), your own rules (`hippo/core/my-rules.md`, which win where the two differ) and your coding standards.
+- Every session loads Hippo's core rules (`hippo/core/index.md`), your own rules (`hippo/core/my-rules.md`, which win where the two differ), what you said about yourself (`me.md`), your writing style (`style.md`) and your coding standards (`coding-standards.md`).
+- Claude reads your workflow (`hippo/core/workflow.md`) before it first plans, commits or reviews work in a session, or chooses a skill.
 - When Claude Code launches or resumes a session, a "Hippo loaded" line names the vault, the project hub of the repo you're in (if it has one) and the inbox count. Except on a resume, Claude also gets that hub and the titles of the nodes under it at each session start.
 - On launch, the vault pulls any remote changes that fast-forward.
 - Claude captures what you correct or state, and pushes each capture to your vault.
@@ -61,7 +62,7 @@ A node at confidence 5 or below is a lead, not a fact: Claude says so and checks
 Ingest turns the inbox into lasting knowledge. Only you can start it. It:
 
 1. Syncs the vault and collects this machine's Claude Code auto memory as captures.
-2. Plans what to do with each capture: merge into a node, add a new node or an item on a project hub, promote a firm global rule to your core rules, or discard it.
+2. Plans what to do with each capture: merge into a node, add a new node or an item on a project hub, promote a firm global rule to the core file on its topic, or discard it.
 3. Files new research under its hubs and links it to related nodes.
 4. Re-checks low-confidence nodes and suggests hubs for topics that 3 or more nodes share.
 5. Shows the whole plan as one numbered list and waits.
@@ -69,7 +70,7 @@ Ingest turns the inbox into lasting knowledge. Only you can start it. It:
 
 Answer the plan with "all", "none", the numbers to apply, or numbers with edits. A capture you turn down, or leave out of your answer, is discarded and not offered again. A proposed discard you refuse, and a conflict you leave undecided, stay in the inbox.
 
-`/hippo-ingest --scan-transcripts` also looks through your recent sessions for corrections that were never captured, and asks which to keep.
+`/hippo-ingest --scan-transcripts` also looks through your recent sessions for corrections that were never captured, and asks which to keep. To keep a project's sessions out of that scan, add its folder name to the list in `config/my-settings/transcript-scan-excluded-projects.json`, such as `["client-work"]`.
 
 ## Linking nodes: `/hippo-link`
 
@@ -178,11 +179,15 @@ Bootstrap asks which agent harnesses to connect, then ends with a check. Fix any
 
 ## Updating Hippo
 
-When a new version is out, the "Hippo loaded" line says so. Run `/hippo-update` to see what changed and install it. It replaces Hippo's own files, merges any you edited, and never touches your nodes, inbox or archive. Nothing is committed until you approve.
+When a new version is out, the "Hippo loaded" line says so. Run `/hippo-update` to install it. It updates Hippo's own files, commits and pushes the change, and then shows you the release notes. It doesn't stop to ask you anything, unless commit rules in your own `CLAUDE.md` call for it. If the install fails, it puts the old version back.
+
+An update never touches your nodes, inbox or archive, or the settings files in `config/my-settings/`. It does replace changes you made to Hippo's other files, including the rest of `config/`, whenever the new version changes the same file. The report names each one, and git history keeps your version. The one exception is a `.gitignore` you edited: it keeps your lines, so files you keep out of git are never committed, and the update adds back any line of Hippo's that is missing, above yours. A `.gitignore` you deleted comes back too.
+
+If you edited one of Hippo's files that git doesn't track, such as one you ignore, the update stops before it changes anything, since git has no copy to go back to. It names the file and says what to do.
 
 Update on one machine, then pull the vault and re-run bootstrap on the others.
 
-Each time Claude Code launches or resumes a session, Hippo checks GitHub for a new version, waiting at most 3 seconds. When a check fails, such as when you're offline, the version the last successful check found is used. Once a new version is found, each launch or resume mentions it until you update. To stop the check, set `update_check` to `false` in `config/settings.json`. `/hippo-update` still works.
+Each time Claude Code launches or resumes a session, Hippo checks GitHub for a new version, waiting at most 3 seconds. When a check fails, such as when you're offline, the version the last successful check found is used. Once a new version is found, each launch or resume mentions it until you update. To stop the check, set `update_check` to `false` in `config/my-settings/update-check.json`. `/hippo-update` still works.
 
 ## Removing Hippo
 
@@ -196,8 +201,8 @@ Each time Claude Code launches or resumes a session, Hippo checks GitHub for a n
 | A hook says `hippo` or `hippo-run` is not found | Run `python3 bootstrap.py` in the vault. This happens on a machine with copied settings but no `hippo` command yet, or with settings from an older version. |
 | Hooks or `hippo` fail after a Python upgrade | Run `python3 bootstrap.py` in the vault. |
 | `hippo` is not found in a terminal | Run bootstrap, then open a new terminal. If its check says `hippo` is NOT on `PATH`, add `~/.local/bin` to `PATH` in your shell profile. |
-| "Hippo loaded" warns the core rules or coding standards aren't loading | Run `hippo context` to see which. For core rules, re-run `python3 bootstrap.py`; it repoints the import in `CLAUDE.md`, usually needed after a pull that moved vault folders. |
-| `hippo context` says only the coding standards aren't loading | Check that `hippo/core/index.md` still has the line `@coding-standards.md`, that `hippo/core/coding-standards.md` is UTF-8 text, and that `CLAUDE.md` reaches the core index within four imports. |
+| "Hippo loaded" warns that some of Hippo's core files aren't loading | Run `hippo context` to see which. For core rules, re-run `python3 bootstrap.py`; it repoints the import in `CLAUDE.md`, usually needed after a pull that moved vault folders. |
+| `hippo context` says one of your own core files isn't loading, such as the coding standards | Check that `hippo/core/index.md` still has the line it names, such as `@coding-standards.md`, that the file exists and is UTF-8 text, and that `CLAUDE.md` reaches the core index within four imports. If you have nothing to put in the file, leave it blank rather than deleting it. |
 | `hippo sync` reports a conflict with remote commits | The vault is left as it was. Run `git pull --rebase`, fix the listed files, `git add` them, `git rebase --continue`, then `hippo sync`. |
 | `hippo sync` reports a conflict with your uncommitted edits | Fix the conflicts marked in the listed files, then `hippo sync`. Your edits are also kept in `git stash list`. |
 | `hippo sync` was skipped, or a capture was committed but not pushed | The vault is on a branch other than `main`. Merge it into `main`, check out `main`, and run `hippo sync`. |
