@@ -305,6 +305,10 @@ When a new version is out, the line that starts each session says so. Run `/hipp
 
 Clone your vault there and run `bootstrap.py`. [MANUAL.md](MANUAL.md#setting-up-another-machine) has the details.
 
+## Reporting a problem
+
+If something doesn't work, check the [troubleshooting table](MANUAL.md#troubleshooting) first. If it has no fix, [open a bug report](https://github.com/jhigginsGH/hippo/issues/new?template=bug_report.yml). The form asks for your operating system, what `hippo status` prints and the steps that led to the problem. Reports are public, so leave out anything private, such as what is in your nodes or the research topic names `hippo status` can print.
+
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how to contribute, from forking the repository to opening a pull request.
