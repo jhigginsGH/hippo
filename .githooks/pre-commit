@@ -1,0 +1,16 @@
+#!/bin/sh
+# Refuses a commit whose staged files hold personal data. CONTRIBUTING.md says how to turn it on.
+
+hooks_folder=$(dirname "$0")
+scanner="$hooks_folder/../scripts/scan_privacy.py"
+
+# Each command is tried, not just looked up: on Windows, python3 can be a stub that opens the Microsoft Store.
+for python_command in python3 "py -3" python; do
+    # Unquoted, so that "py -3" splits into the command and its argument.
+    if $python_command -c 'import sys; sys.exit(sys.version_info < (3, 9))' > /dev/null 2>&1; then
+        exec $python_command "$scanner" --staged
+    fi
+done
+
+echo "pre-commit: Python 3.9 or newer is needed to scan this commit for personal data." >&2
+exit 1

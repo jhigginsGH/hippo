@@ -9,6 +9,16 @@ permissions:
   contents: read
 
 jobs:
+  # Its own job, so a leak shows by name on the pull request and a ruleset can require it.
+  privacy:
+    if: github.repository == 'jhigginsGH/hippo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan for personal data
+        run: python3 scripts/scan_privacy.py
+
   checks:
     # Other people's vaults skip these checks, which would use up their Actions minutes on every capture.
     if: github.repository == 'jhigginsGH/hippo'
