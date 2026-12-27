@@ -13,6 +13,16 @@ Contributions come in as pull requests from your own fork into the `development`
    git remote add upstream https://github.com/jhigginsGH/hippo.git
    ```
 
+3. Turn on the pre-commit hook, which git leaves off in a new clone:
+
+   ```
+   git config core.hooksPath .githooks
+   ```
+
+   It refuses a commit whose files hold an email address, a home-folder path or an access token, before they reach your public fork. The checks on your pull request run the same scan. It reads only what is in your text files: check file names, images, commit messages and the email address you commit with yourself.
+
+   Use placeholders in examples, such as `someone@example.com` and `/home/me`. If the scan stops an address or a user name that is meant to be public, add it to the allow-lists at the top of `scripts/scan_privacy.py`. If a test needs a made-up token, split it in two, such as `"ghp_" + "a1B2..."`.
+
 ## Claim an issue
 
 Before you start on an issue, comment `/claim` on it, so others know you're working on it. You're assigned to it at once, unless someone else already has it. You can hold one claimed issue at a time, so comment `/unclaim` on it to give it back before you claim another. If a claimed issue has no activity from you for 10 days, such as a comment or a pull request that links to it, it's released for someone else. Mention the issue as `#<number>` in your pull request's description, so the pull request shows on the issue. Issues labeled `good first issue` or `help wanted` are good places to start.
@@ -48,16 +58,17 @@ A regular user has one copy of Hippo, their vault. As a contributor you have two
 - Develop only in the clone. Your vault is private and holds your own knowledge. A repository made from the template shares no history with this one, so it cannot open a pull request, and your captures and updates would mix with your change.
 - Never run `bootstrap.py` in the clone. Bootstrap points the `hippo` command and every harness you connect at the folder it runs in, so your sessions would stop using your vault.
 
-Before you open a pull request, run the tests, the release script tests, the file-list check and the lint in the clone. On Windows, use Git Bash, with `py -3` in place of `python3`.
+Before you open a pull request, run the tests, the release script tests, the file-list check, the privacy scan and the lint in the clone. On Windows, use Git Bash, with `py -3` in place of `python3`.
 
 ```
 python3 -m unittest discover -s tests -t .
 python3 -m unittest discover -s scripts
 python3 scripts/build_file_list.py --names
+python3 scripts/scan_privacy.py
 python3 bin/hippo.py lint
 ```
 
-The file-list check sees only files git tracks, so `git add` a new file before you run it.
+The file-list check and the privacy scan see only what git has staged or committed, so `git add` your changes before you run them.
 
 The tests work in temporary folders and never touch your vault or your Claude Code setup.
 
@@ -69,7 +80,7 @@ HIPPO_HOME=~/path/to/your-vault python3 bin/hippo.py search "<terms>"
 
 Stick to commands that only read, such as `search`, `tree`, `neighbors` and `lint`. A command that writes, such as `capture`, would commit your test into your vault.
 
-The checks on your pull request then run the same commands, plus a type check, on Linux, macOS and Windows.
+The checks on your pull request then run the same commands, plus a type check. All but the privacy scan run on Linux, macOS and Windows.
 
 ## Open the pull request
 

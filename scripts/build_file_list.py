@@ -56,6 +56,7 @@ KEPT_PATHS = [
     "hippo/research/",
     "inbox/",
     # This repository's own files.
+    ".githooks/",
     ".github/",
     "CONTRIBUTING.md",
     "LICENSE",
