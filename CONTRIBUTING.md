@@ -85,3 +85,7 @@ The checks on your pull request then run the same commands, plus a type check. A
 ## Open the pull request
 
 Push your latest work with `git push`, then open a pull request into `jhigginsGH/hippo`'s `development` branch. Title it as a Conventional Commit, such as `fix(search): match plural words`, since the title becomes the commit the release notes are built from. A pull request with a single commit is squashed under that commit's message instead, so write it the same way. Leave `VERSION`, `RELEASE_NOTES.md` and `config/hippo-files.json` alone: only a release changes them. If you add a file outside the folders `scripts/build_file_list.py` already names in `SHIPPED_PATHS` or `KEPT_PATHS`, add it to one of them, so a release knows whether it reaches users' vaults; the checks fail until you do. The file-list check in [Test your change](#test-your-change) catches a file you missed.
+
+## License
+
+Hippo is under the [MIT license](LICENSE). By opening a pull request, you agree to license your contribution under the same terms. There is no separate agreement to sign.
