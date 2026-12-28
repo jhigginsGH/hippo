@@ -1,6 +1,6 @@
 # Contributing to Hippo
 
-Contributions come in as pull requests from your own fork into the `development` branch. `main` holds only releases, so never target it.
+Contributions come in as pull requests from your own fork into the `development` branch. `main` holds only releases, so never target it: a check fails every pull request into `main` except one from this repository's own `development` branch.
 
 ## Make your fork
 

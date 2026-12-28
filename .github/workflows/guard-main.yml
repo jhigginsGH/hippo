@@ -1,0 +1,31 @@
+name: guard main
+
+# main holds only releases, so it takes pull requests from this repository's development branch alone.
+on:
+  pull_request:
+    # Main only: a pass on a pull request into development would count for the same commit's pull request into main.
+    branches: [main]
+    # "edited" covers a pull request whose base is changed to main after it was opened.
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+jobs:
+  guard-main:
+    # Other people's vaults are made from this template and merge into main as they like.
+    if: github.repository == 'jhigginsGH/hippo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the development branch
+        env:
+          HEAD_BRANCH: ${{ github.head_ref }}
+          # A fork can have a development branch too, so the branch name alone proves nothing.
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [ "$HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ] && [ "$HEAD_BRANCH" = "development" ]; then
+            echo "This pull request comes from development."
+            exit 0
+          fi
+          echo "::error::main holds only releases. Change this pull request's base branch to development instead. This failed check then clears at your next push."
+          exit 1
