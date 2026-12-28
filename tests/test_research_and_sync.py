@@ -6,8 +6,10 @@ import datetime
 import json
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path, PureWindowsPath
+from typing import Optional
 from unittest import mock
 
 from tests.support import FIXED_TODAY, REPOSITORY_ROOT, TEST_MODEL, VaultTestCase, hippo
@@ -1539,6 +1541,107 @@ class ContextTests(VaultTestCase):
             result = self.run_cli("context", stdin_text="not json")
         self.assertEqual(result.exit_code, 0)
         self.assertEqual(result.output.strip(), "")
+
+
+class ProjectHubMatchTests(VaultTestCase):
+    """Matching a repository to its project hub by its remote URL."""
+
+    def setUp(self) -> None:
+        """Set up a hub for one repository."""
+        super().setUp()
+        self.write_project_hub("app", "github.com/acme/app")
+
+    def write_project_hub(self, slug: str, pattern: str) -> None:
+        """Write a project hub into the vault.
+
+        Args:
+            slug: The hub's file name without its extension.
+            pattern: The hub's only `repo` pattern.
+        """
+        self.write_node(f"hippo/hubs/{slug}.md", {"type": "hub", "repo": [pattern]}, "Intent.\n")
+
+    def matched_hub(self, remote_url: str) -> Optional[str]:
+        """Find the hub that loads in a clone of a remote.
+
+        Args:
+            remote_url: The clone's origin URL.
+
+        Returns:
+            The matching hub's slug, or None when no hub matches.
+        """
+        clone = Path(tempfile.mkdtemp(dir=self.workspace))
+        self.git(clone, "init", "-q")
+        self.git(clone, "remote", "add", "origin", remote_url)
+        hub = hippo.find_project_hub(self.vault, clone)
+        if hub is None:
+            return None
+        return hub.stem
+
+    def test_hub_does_not_load_in_a_repo_whose_name_starts_the_same(self) -> None:
+        """A clone of `app-admin` loads its own hub, never the one for `app`."""
+        admin_url = "https://github.com/acme/app-admin.git"
+        self.assertIsNone(self.matched_hub(admin_url))
+        self.write_project_hub("zz-app-admin", "github.com/acme/app-admin")
+        self.assertEqual(self.matched_hub(admin_url), "zz-app-admin")
+
+    def test_ssh_remotes_load_the_hub(self) -> None:
+        """A clone over SSH loads the hub whose pattern is written with slashes."""
+        self.assertEqual(self.matched_hub("git@github.com:acme/app.git"), "app")
+        self.assertEqual(self.matched_hub("ssh://git@github.com/acme/app.git"), "app")
+
+    def test_https_remotes_load_the_hub(self) -> None:
+        """A clone over HTTPS loads the hub, however its URL ends and whoever signs in."""
+        self.assertEqual(self.matched_hub("https://github.com/acme/app"), "app")
+        self.assertEqual(self.matched_hub("https://github.com/Acme/App.git"), "app")
+        self.assertEqual(self.matched_hub("https://github.com/acme/app/"), "app")
+        self.assertEqual(self.matched_hub("https://git@github.com/acme/app.git"), "app")
+
+    def test_pattern_can_be_a_whole_url(self) -> None:
+        """A pattern pasted as the remote's own URL matches clones made either way."""
+        self.write_project_hub("ssh-hub", "git@github.com:acme/server.git")
+        self.write_project_hub("https-hub", "https://github.com/acme/client.git")
+        self.assertEqual(self.matched_hub("https://github.com/acme/server"), "ssh-hub")
+        self.assertEqual(self.matched_hub("git@github.com:acme/client.git"), "https-hub")
+
+    def test_pattern_can_be_the_end_of_the_remote(self) -> None:
+        """A pattern can leave out the host, but must start at a whole part of the address."""
+        self.write_project_hub("short-hub", "acme/site")
+        self.assertEqual(self.matched_hub("git@github.com:acme/site.git"), "short-hub")
+        self.assertIsNone(self.matched_hub("https://github.com/not-acme/site"))
+
+    def test_blank_pattern_matches_nothing(self) -> None:
+        """An empty pattern never loads its hub, even in a repo without a remote."""
+        self.write_project_hub("blank-hub", " ")
+        self.assertIsNone(self.matched_hub("https://github.com/acme/other"))
+        folder_without_remote = self.workspace / "no-remote"
+        folder_without_remote.mkdir()
+        self.assertIsNone(hippo.find_project_hub(self.vault, folder_without_remote))
+
+    def test_folder_name_with_an_at_sign_matches_only_that_folder(self) -> None:
+        """A folder name is compared as written, never cut at `@` as a remote's sign-in name is."""
+        self.write_project_hub("versioned-hub", "app@v2")
+        named_folder = self.workspace / "app@v2"
+        named_folder.mkdir()
+        hub = hippo.find_project_hub(self.vault, named_folder)
+        self.assertIsNotNone(hub)
+        self.assertIsNone(self.matched_hub("https://github.com/acme/v2"))
+
+    def test_at_sign_in_an_ssh_path_is_kept(self) -> None:
+        """Only the sign-in name is dropped from an SSH remote, not a path part that holds an `@`."""
+        self.write_project_hub("team-hub", "git.example.com/team@x/app")
+        self.assertEqual(self.matched_hub("git@git.example.com:team@x/app.git"), "team-hub")
+
+    def test_sign_in_name_holding_an_at_sign_is_dropped_whole(self) -> None:
+        """A sign-in name such as `me@work` ends at the last `@` before the host."""
+        self.write_project_hub("site-hub", "git.example.com/acme/site")
+        self.assertEqual(self.matched_hub("ssh://me@work@git.example.com/acme/site.git"), "site-hub")
+        self.assertEqual(self.matched_hub("me@work@git.example.com:acme/site.git"), "site-hub")
+
+    def test_at_sign_in_a_short_pattern_is_kept(self) -> None:
+        """A short pattern has no sign-in name, so an `@` in it is part of the owner."""
+        self.write_project_hub("team-hub", "team@x/site")
+        self.assertEqual(self.matched_hub("https://git.example.com/team@x/site.git"), "team-hub")
+        self.assertIsNone(self.matched_hub("https://github.com/x/site"))
 
 
 class SyncTests(VaultTestCase):
