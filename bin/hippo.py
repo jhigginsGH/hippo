@@ -5678,10 +5678,42 @@ def fast_forward_vault(vault: Path, timeout_seconds: int) -> None:
     run_git(vault, ["merge", "--ff-only", "--quiet", "@{u}"], timeout_seconds=timeout_seconds)
 
 
+def normalized_remote(remote_text: str) -> str:
+    """Write a repository's address one way, however it was cloned.
+
+    `git@host:owner/repo.git`, `ssh://git@host/owner/repo` and
+    `https://host/owner/repo` all become `host/owner/repo`.
+
+    Args:
+        remote_text: A remote URL, or a hub's `repo` pattern.
+
+    Returns:
+        The lowercase address without its scheme, sign-in name or `.git`.
+    """
+    trimmed_remote = remote_text.strip()
+    lowercase_remote = trimmed_remote.lower()
+    location = lowercase_remote
+    host_end = ":"
+    if "://" in lowercase_remote:
+        location = lowercase_remote.split("://", 1)[1]
+        host_end = "/"
+    # Only a URL, or an SSH address with a `:` after its host, can hold a sign-in name.
+    host_part, separator, path = location.partition(host_end)
+    if separator != "" and "/" not in host_part:
+        host = host_part.rsplit("@", 1)[-1]
+        location = host + separator + path
+    slashed_address = location.replace(":", "/")
+    trimmed_address = slashed_address.rstrip("/")
+    if trimmed_address.endswith(".git"):
+        trimmed_address = trimmed_address[:-4]
+    return trimmed_address
+
+
 def find_project_hub(vault: Path, working_directory: Path) -> Optional[Node]:
     """Match a working directory to a project hub by remote URL or directory name.
 
     A project hub is a hub with `repo` patterns; topic hubs have none and never match.
+    A pattern names the whole remote, or its last parts, such as `owner/repo`.
 
     Args:
         vault: The vault root.
@@ -5695,20 +5727,22 @@ def find_project_hub(vault: Path, working_directory: Path) -> Optional[Node]:
     if top_level:
         repository_root = Path(top_level)
     directory_name = repository_root.name.lower()
-    remote_url = git_output(working_directory, ["remote", "get-url", "origin"]).lower()
-    if remote_url.endswith(".git"):
-        remote_url = remote_url[:-4]
+    remote_url = git_output(working_directory, ["remote", "get-url", "origin"])
+    repository_address = normalized_remote(remote_url)
     for hub in load_nodes(vault, [HUBS_FOLDER]):
         for pattern in meta_list(hub.meta, "repo"):
-            if not isinstance(pattern, str) or pattern.strip() == "":
+            if not isinstance(pattern, str):
                 continue
             trimmed_pattern = pattern.strip()
-            lowercase_pattern = trimmed_pattern.lower()
-            if lowercase_pattern.endswith(".git"):
-                lowercase_pattern = lowercase_pattern[:-4]
-            if lowercase_pattern == directory_name:
+            folder_pattern = trimmed_pattern.lower()
+            if folder_pattern.endswith(".git"):
+                folder_pattern = folder_pattern[:-4]
+            if folder_pattern != "" and folder_pattern == directory_name:
                 return hub
-            if remote_url and lowercase_pattern in remote_url:
+            pattern_address = normalized_remote(pattern)
+            if pattern_address == "":
+                continue
+            if repository_address == pattern_address or repository_address.endswith("/" + pattern_address):
                 return hub
     return None
 

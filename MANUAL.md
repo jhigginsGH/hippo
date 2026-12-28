@@ -99,7 +99,7 @@ A node joins a hub by naming it in its own `parent:` list, such as `parent: ["[[
 
 A project hub is a hub with a `repo:` list. When a session starts in a repo whose remote or folder name is on that list, Claude gets the hub, and the "Hippo loaded" line names it. It holds only what the repo doesn't say: your intent, your preferences for that project, and links to the repo's own docs.
 
-- To make one, ask Claude to create it from `templates/project.md`, with the repo's remote and folder name in `repo:`.
+- To make one, ask Claude to create it from `templates/project.md`, with the repo's remote and folder name in `repo:`. Write the remote as `github.com/owner/repo`: it matches that exact repo, cloned over HTTPS or SSH.
 - A rule for one project is captured with `--scope project --project <slug>` and lands on its hub at ingest.
 - The repo's `GLOSSARY.md`, ADRs and other docs stay in the repo.
 
