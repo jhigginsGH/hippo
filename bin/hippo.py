@@ -6701,17 +6701,18 @@ def tracked_file_tags(vault: Path, path_texts: Sequence[str]) -> Dict[str, str]:
     return tags
 
 
-def require_recoverable(vault: Path, plan: UpdatePlan, changed_paths: Sequence[str]) -> None:
-    """Refuse an update that would lose an edit for good, or that git could not commit.
+def require_recoverable(vault: Path, changed_paths: Sequence[str]) -> None:
+    """Refuse an update that git could not undo, or could not commit.
 
     The vault has no uncommitted changes by now, but `git status` says nothing
     about an ignored file, or one git was told to skip or assume is unchanged.
     For any other tracked file, the last commit holds the vault's version,
     unless the file is a link, of which git holds only where it points.
+    An untracked file or a link counts even when it is as installed, since
+    undoing the update could delete it or leave the new version's content.
 
     Args:
         vault: The vault root.
-        plan: The update plan.
         changed_paths: Every path the update writes or removes.
 
     Raises:
@@ -6730,17 +6731,18 @@ def require_recoverable(vault: Path, plan: UpdatePlan, changed_paths: Sequence[s
             "`git update-index --no-skip-worktree <file>` and `git update-index --no-assume-unchanged <file>` "
             f"for each, then update again: {hidden_text}"
         )
-    unsaved_edits: List[str] = []
-    for path_text in paths_with_copy(plan.writes + plan.removals, "edited"):
-        is_link = (vault / path_text).is_symlink()
-        if path_text not in tags or is_link:
-            unsaved_edits.append(path_text)
-    if unsaved_edits:
-        unsaved_text = ", ".join(unsaved_edits)
+    unsaved_paths: List[str] = []
+    for path_text in changed_paths:
+        vault_path = vault / path_text
+        is_untracked = vault_path.exists() and path_text not in tags
+        if is_untracked or vault_path.is_symlink():
+            unsaved_paths.append(path_text)
+    if unsaved_paths:
+        unsaved_text = ", ".join(unsaved_paths)
         raise HippoError(
-            "the new version replaces or removes Hippo files you edited, and git may have no copy of your version, since each "
+            "the new version replaces or removes Hippo files, and git may have no copy of your version, since each "
             "is untracked or a link to another file; nothing was updated; commit each one as an ordinary file with "
-            f"`git add --force`, or delete it if you don't need your version: {unsaved_text}"
+            f"`git add --force`, then update again: {unsaved_text}"
         )
 
 
@@ -6776,8 +6778,8 @@ def apply_update(vault: Path, release: Release, package: ReleasePackage) -> None
 
     Raises:
         HippoError: When the vault has no usable git folder, a file of the
-            user's is in the way, the update would leave the vault or lose an
-            edit git does not have, or a file cannot be written or staged.
+            user's is in the way, the update would leave the vault or change
+            a file git has no copy of, or a file cannot be written or staged.
     """
     # Git history is what keeps the edits an update replaces.
     if git_folder(vault) is None:
@@ -6800,7 +6802,7 @@ def apply_update(vault: Path, release: Release, package: ReleasePackage) -> None
     for change in plan.removals + plan.writes:
         changed_paths.append(change.path_text)
     require_inside_vault(vault, changed_paths)
-    require_recoverable(vault, plan, changed_paths)
+    require_recoverable(vault, changed_paths)
     try:
         # Removals go first, since a new file may need a folder where an old file was.
         for removal in plan.removals:

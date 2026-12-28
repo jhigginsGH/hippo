@@ -308,6 +308,68 @@ class UpdateTests(UpdateTestCase):
         self.assertEqual(result.exit_code, 0, result.errors)
         self.assertEqual(self.read("bin/tool.py"), b"new tool\n")
 
+    def untrack_and_ignore(self, path_text: str) -> None:
+        """Make git stop tracking a file and ignore it, leaving it on disk.
+
+        Args:
+            path_text: The path inside the vault.
+        """
+        self.git(self.vault, "rm", "-q", "--cached", path_text)
+        hippo.write_bytes(self.vault / ".git/info/exclude", f"{path_text}\n".encode("utf-8"))
+        self.git(self.vault, "commit", "-q", "-m", "chore: untrack")
+
+    def undo_update(self) -> None:
+        """Undo an update with the commands the `/hippo-update` skill runs."""
+        self.git(self.vault, "reset", "-q", "--hard")
+        self.git(self.vault, "clean", "-q", "-fd")
+
+    def test_untracked_file_survives_an_update_and_its_undo(self) -> None:
+        """A Hippo file only the disk holds stops the update until it is committed, so an undo always brings it back."""
+        # Git would otherwise change line endings on Windows as it brings a file back.
+        (self.vault / ".git/info/attributes").write_text("* -text\n", encoding="utf-8")
+        self.install_ignore_file()
+        self.new_files[".gitignore"] = b"*.pyc\n*.log\n"
+        changed_paths = ["bin/tool.py", "bin/retired.py", ".gitignore", "VERSION", hippo.FILE_LIST_PATH]
+        for changed_path in changed_paths:
+            with self.subTest(changed_path):
+                old_content = self.read(changed_path)
+                self.untrack_and_ignore(changed_path)
+                self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+
+                refused_result = self.run_update()
+                self.undo_update()
+                self.assertTrue((self.vault / changed_path).exists(), "the undo deleted the file")
+                self.assertEqual(self.read(changed_path), old_content)
+                self.assertEqual(refused_result.exit_code, 2)
+                self.assertIn(f"then update again: {changed_path}\n", refused_result.errors)
+                self.assertEqual(self.read("bin/tool.py"), b"old tool\n")
+
+                # Following the advice lets the update through, and its undo works.
+                self.git(self.vault, "add", "--force", changed_path)
+                self.git(self.vault, "commit", "-q", "-m", "chore: track")
+                result = self.run_update()
+                self.assertEqual(result.exit_code, 0, result.errors)
+                self.undo_update()
+                self.assertEqual(self.read(changed_path), old_content)
+
+    def test_untracked_ignore_file_of_mine_stops_the_update(self) -> None:
+        """An edited .gitignore the update would add lines to must be committed first, like any other file."""
+        self.edit_ignore_file(b"private/\n")
+        self.untrack_and_ignore(".gitignore")
+        self.new_files[".gitignore"] = b"*.pyc\n"
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("then update again: .gitignore\n", result.errors)
+        self.assertEqual(self.read(".gitignore"), b"private/\n")
+
+    def test_untracked_file_the_release_leaves_alone_does_not_stop_the_update(self) -> None:
+        """Only files the update would change need a copy in git."""
+        self.untrack_and_ignore("config/settings.json")
+        result = self.run_update()
+        self.assertEqual(result.exit_code, 0, result.errors)
+        self.undo_update()
+        self.assertEqual(self.read("config/settings.json"), b"{}\n")
+
     def test_edit_behind_a_link_stops_the_update(self) -> None:
         """Git keeps only where a link points, so an edit to an ignored file behind one has no copy."""
         hippo.write_bytes(self.vault / ".git/info/exclude", b"private/\n")
@@ -322,8 +384,28 @@ class UpdateTests(UpdateTestCase):
         self.commit_all()
         result = self.run_update()
         self.assertEqual(result.exit_code, 2)
-        self.assertIn("if you don't need your version: bin/tool.py\n", result.errors)
+        self.assertIn("then update again: bin/tool.py\n", result.errors)
         self.assertEqual(target_path.read_bytes(), b"my tool\n")
+
+    def test_unedited_file_behind_a_link_stops_the_update(self) -> None:
+        """The update would write through the link to an ignored file, which an undo cannot bring back."""
+        hippo.write_bytes(self.vault / ".git/info/exclude", b"private/\n")
+        for linked_path in ["bin/tool.py", "VERSION"]:
+            with self.subTest(linked_path):
+                old_content = self.read(linked_path)
+                target_path = self.vault / "private" / linked_path
+                hippo.write_bytes(target_path, old_content)
+                link_path = self.vault / linked_path
+                link_path.unlink()
+                try:
+                    link_path.symlink_to(target_path)
+                except OSError:
+                    self.skipTest("this system does not let the tests make links")
+                self.commit_all()
+                result = self.run_update()
+                self.assertEqual(result.exit_code, 2)
+                self.assertIn(linked_path, result.errors)
+                self.assertEqual(target_path.read_bytes(), old_content)
 
     def test_file_hidden_from_git_status_stops_the_update_until_it_is_shown(self) -> None:
         """An edit git was told not to notice is found, and following the advice clears the way."""
