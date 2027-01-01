@@ -8,7 +8,8 @@ from typing import Dict, List, Optional, Tuple
 
 from harnesses.base import LoadedFiles
 
-# Claude Code reads no import inside a code block or a code span.
+# Claude Code reads no import inside a code block or a code span. bin/hippo.py has the same two
+# patterns for Hippo's own wikilinks; they stay separate because either set of rules may change.
 FENCED_CODE_PATTERN = re.compile(r"```.*?```", re.DOTALL)
 INLINE_CODE_PATTERN = re.compile(r"`[^`\n]*`")
 # An optional drive letter covers the absolute imports bootstrap writes on Windows, and a

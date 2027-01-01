@@ -145,7 +145,7 @@ def managed_block(vault: Path, home: Path) -> str:
     return "\n".join(block_lines) + "\n"
 
 
-def clear_outdated_skill_links(vault: Path, skills_folder: Path) -> None:
+def clear_links_blocking_skills(vault: Path, skills_folder: Path) -> None:
     """Make way for links to the vault's skills where a link into an old skills folder has their name.
 
     The old folder can be this vault's, or belong to a vault that has since moved.
@@ -163,7 +163,7 @@ def clear_outdated_skill_links(vault: Path, skills_folder: Path) -> None:
             remove_link(link)
 
 
-def remove_old_skill_links(vault: Path, skills_folder: Path, report: List[str]) -> None:
+def remove_links_into_old_skills(vault: Path, skills_folder: Path, report: List[str]) -> None:
     """Remove the links left into this vault's old skills folder.
 
     Args:
@@ -1172,8 +1172,8 @@ class ClaudeInstaller(Installer):
             if not (config_folder / entry_name).exists():
                 missing_entries.append(entry_name)
         skills_folder = config_folder / "skills"
-        clear_outdated_skill_links(vault, skills_folder)
-        remove_old_skill_links(vault, skills_folder, report)
+        clear_links_blocking_skills(vault, skills_folder)
+        remove_links_into_old_skills(vault, skills_folder, report)
         link_skills(vault, skills_folder, report)
         taken_over_section = install_claude_md(vault, config_folder, home, report)
         if taken_over_section is not None:
@@ -1203,7 +1203,7 @@ class ClaudeInstaller(Installer):
         """
         record = read_record(config_folder)
         skills_folder = config_folder / "skills"
-        remove_old_skill_links(vault, skills_folder, report)
+        remove_links_into_old_skills(vault, skills_folder, report)
         unlink_skills(vault, skills_folder, report)
         was_skills_folder_created = "skills" in record.created_files
         if was_skills_folder_created and skills_folder.is_dir() and not is_link(skills_folder):

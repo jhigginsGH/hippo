@@ -38,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from harnesses import (  # noqa: E402 - importable only once the vault root is on the path
     Harness,
+    HookInput,
     TranscriptEntry,
     all_harnesses,
     harness_named,
@@ -3997,8 +3998,8 @@ def core_loaded_lines(vault: Path) -> int:
     return largest_line_count
 
 
-def import_warning(vault: Path, harness: Harness) -> str:
-    """Check that a harness's instructions file really loads the core rules and every core file they import.
+def unloaded_rules_warning(vault: Path, harness: Harness) -> str:
+    """Check that a harness's instructions file really loads the core rules and every core file they need.
 
     A harness may skip a file it cannot load without saying so, so a moved
     vault folder or an old install would silently drop them.
@@ -4009,8 +4010,8 @@ def import_warning(vault: Path, harness: Harness) -> str:
 
     Returns:
         One line naming what does not load and the fix, or an empty string
-        when everything loads. A core file that is neither imported nor in the
-        vault is not named.
+        when everything loads. A core file that the harness does not try to
+        load and the vault lacks is not named.
     """
     instructions_path = harness.instructions_file()
     loaded_files = harness.loaded_files(instructions_path)
@@ -5758,7 +5759,7 @@ class SessionStartReport:
     notice: str
 
 
-def run_session_start(vault: Path, raw_input: Meta, harness: Harness) -> SessionStartReport:
+def run_session_start(vault: Path, raw_input: Meta, hook_input: HookInput, harness: Harness) -> SessionStartReport:
     """Do a session start's work and gather what it will show, printing nothing.
 
     It exports the session's model and transcript, fast-forwards the vault
@@ -5767,13 +5768,14 @@ def run_session_start(vault: Path, raw_input: Meta, harness: Harness) -> Session
 
     Args:
         vault: The vault root, which exists.
-        raw_input: The JSON the hook received, empty when the command runs by hand.
+        raw_input: The JSON the hook received, empty when the command runs by hand,
+            for the harness to remember the session by.
+        hook_input: What raw_input says, as the harness parsed it.
         harness: The harness whose session is starting.
 
     Returns:
         The context lines and the notice.
     """
-    hook_input = harness.parse_hook_input(raw_input)
     settings = load_settings(vault)
     harness.remember_session(raw_input)
     if hook_input.origin == "launched":
@@ -5794,7 +5796,7 @@ def run_session_start(vault: Path, raw_input: Meta, harness: Harness) -> Session
         context_lines.append(vault_line)
         if hub is not None:
             context_lines.extend(project_hub_lines(vault, hub))
-    loading_warning = import_warning(vault, harness)
+    loading_warning = unloaded_rules_warning(vault, harness)
     if loading_warning:
         context_lines.append(loading_warning)
     inbox = inbox_state(vault, current_date())
@@ -5837,7 +5839,7 @@ def print_context(vault: Path, raw_input: Meta, harness: Harness) -> None:
                 harness,
             )
         return
-    session_start = run_session_start(vault, raw_input, harness)
+    session_start = run_session_start(vault, raw_input, hook_input, harness)
     if not hook_input.is_session_start:
         for context_line in session_start.context_lines:
             print(context_line)

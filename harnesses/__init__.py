@@ -10,6 +10,7 @@ from typing import List, Optional, Type
 
 from harnesses.base import (
     Harness,
+    HookInput,
     TranscriptEntry,
     is_safe_inside_single_quotes,
     is_safe_model,
@@ -20,6 +21,7 @@ from harnesses.claude import ClaudeHarness
 __all__ = [
     "HARNESS_CLASSES",
     "Harness",
+    "HookInput",
     "TranscriptEntry",
     "all_harnesses",
     "harness_named",

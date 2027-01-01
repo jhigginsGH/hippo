@@ -107,19 +107,44 @@ class MadeUpHarness(Harness):
     display_name = "Made Up"
 
     def is_running(self) -> bool:
-        """Never mark the environment, as a harness need not."""
+        """Never mark the environment, as a harness need not.
+
+        Returns:
+            Always False.
+        """
         return False
 
     def config_folder(self) -> Path:
-        """Keep the configuration in the folder a test names."""
+        """Keep the configuration in the folder a test names.
+
+        Returns:
+            The folder MADE_UP_FOLDER names.
+
+        Raises:
+            KeyError: When MADE_UP_FOLDER is not set.
+        """
         return Path(os.environ["MADE_UP_FOLDER"])
 
     def instructions_file(self) -> Path:
-        """Use one rules file, in no particular format."""
+        """Use one rules file, in no particular format.
+
+        Returns:
+            The path of rules.txt in the configuration folder.
+
+        Raises:
+            KeyError: When MADE_UP_FOLDER is not set.
+        """
         return self.config_folder() / "rules.txt"
 
     def loaded_files(self, start_path: Path) -> LoadedFiles:
-        """Load the start file and each file a `load <path>` line in it names, and none that those name."""
+        """Load the start file and each file a `load <path>` line in it names, and none that those name.
+
+        Args:
+            start_path: The file to start from, which must exist.
+
+        Returns:
+            The files that load, and the named files that are missing.
+        """
         line_counts: Dict[Path, int] = {}
         unloaded_paths: List[Path] = []
         start_text = start_path.read_text(encoding="utf-8")
@@ -137,11 +162,25 @@ class MadeUpHarness(Harness):
         return LoadedFiles(line_counts=line_counts, unloaded_paths=unloaded_paths)
 
     def loading_fix(self, core_file_names: Sequence[str]) -> str:
-        """Point at the rules file, which names every file to load."""
+        """Point at the rules file, which names every file to load.
+
+        Args:
+            core_file_names: The core files that do not load, at least one.
+
+        Returns:
+            The instruction, without its closing period.
+        """
         return f"Add a load line to rules.txt for {join_phrases(core_file_names)}"
 
     def parse_hook_input(self, raw_input: Mapping[str, object]) -> HookInput:
-        """Read this harness's own event and field names."""
+        """Read this harness's own event and field names.
+
+        Args:
+            raw_input: The JSON object the hook received.
+
+        Returns:
+            What the input says, in Hippo's terms.
+        """
         origin: SessionOrigin = "other"
         if raw_input.get("why") == "opened":
             origin = "launched"
@@ -154,38 +193,91 @@ class MadeUpHarness(Harness):
         )
 
     def remember_session(self, raw_input: Mapping[str, object]) -> None:
-        """Keep nothing."""
+        """Keep nothing.
+
+        Args:
+            raw_input: The JSON object the hook received.
+        """
 
     def session_model(self) -> str:
-        """Record no model."""
+        """Record no model.
+
+        Returns:
+            Always an empty string.
+        """
         return ""
 
     def session_start_output(self, notice: str, context_text: str) -> Dict[str, object]:
-        """Use this harness's own output fields."""
+        """Use this harness's own output fields.
+
+        Args:
+            notice: The line to show the user, or an empty string.
+            context_text: The session-start block for the agent.
+
+        Returns:
+            The hook output, ready for json.dumps.
+        """
         return {"banner": notice, "memory": context_text}
 
     def precompact_output(self, instructions: str) -> str:
-        """Print the instructions as they are."""
+        """Print the instructions as they are.
+
+        Args:
+            instructions: Hippo's instructions for the compaction summary.
+
+        Returns:
+            The same text.
+        """
         return instructions
 
     def memory_folder(self) -> Path:
-        """Keep memory files with the configuration."""
+        """Keep memory files with the configuration.
+
+        Returns:
+            The configuration folder.
+
+        Raises:
+            KeyError: When MADE_UP_FOLDER is not set.
+        """
         return self.config_folder()
 
     def memory_files(self) -> List[Path]:
-        """Keep no memory files."""
+        """Keep no memory files.
+
+        Returns:
+            Always an empty list.
+        """
         return []
 
     def transcript_files(self) -> List[Path]:
-        """Keep no transcripts."""
+        """Keep no transcripts.
+
+        Returns:
+            Always an empty list.
+        """
         return []
 
     def is_excluded_transcript(self, transcript_path: Path, excluded_names: List[str]) -> bool:
-        """Exclude nothing, since there are no transcripts."""
+        """Exclude nothing, since there are no transcripts.
+
+        Args:
+            transcript_path: The transcript to check.
+            excluded_names: Casefolded project folder names that are never scanned.
+
+        Returns:
+            Always False.
+        """
         return False
 
     def read_transcript(self, transcript_path: Path) -> Iterator[TranscriptEntry]:
-        """Read nothing, since there are no transcripts."""
+        """Read nothing, since there are no transcripts.
+
+        Args:
+            transcript_path: The transcript to read.
+
+        Returns:
+            An iterator with no entries.
+        """
         return iter([])
 
 
