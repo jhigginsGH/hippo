@@ -255,11 +255,13 @@ def read_json_file(path: Path) -> Meta:
         path: The JSON file to read.
 
     Returns:
-        The parsed object, or an empty one when the file is missing or malformed.
+        The parsed object, or an empty one when the file is missing or
+        malformed, which includes one that is not saved as UTF-8.
     """
     try:
-        file_text = path.read_text(encoding="utf-8")
-    except OSError:
+        # utf-8-sig also reads files that Windows tools start with a byte order mark.
+        file_text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
         return {}
     return parse_json_object(file_text)
 

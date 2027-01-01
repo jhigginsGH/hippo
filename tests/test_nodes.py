@@ -1307,6 +1307,38 @@ class LintTests(VaultTestCase):
         result = self.run_cli("lint")
         self.assertEqual(result.exit_code, 0, result.output)
 
+    def lint_long_node_with_settings(self, settings_content: bytes) -> CommandResult:
+        """Lint a 70-line node, over the default limit, with the given config/settings.json.
+
+        Args:
+            settings_content: The settings file's raw bytes, in any encoding.
+
+        Returns:
+            The exit code and captured output.
+        """
+        self.write_node("hippo/nodes/long.md", {"title": "Long"}, "line\n" * 70)
+        hippo.write_bytes(self.vault / "config" / "settings.json", settings_content)
+        return self.run_cli("lint")
+
+    def test_settings_in_utf_16_fall_back_to_the_defaults(self) -> None:
+        """Windows PowerShell's `>` saves UTF-16, which counts as a malformed file."""
+        settings_content = b"\xff\xfe" + '{"node_line_limit": 1}'.encode("utf-16-le")
+        result = self.lint_long_node_with_settings(settings_content)
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn("over the 60-line limit", result.output)
+
+    def test_settings_with_a_byte_order_mark_are_read(self) -> None:
+        """Windows tools may start the file with a byte order mark."""
+        result = self.lint_long_node_with_settings(b'\xef\xbb\xbf{"node_line_limit": 1}')
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn("over the 1-line limit", result.output)
+
+    def test_settings_that_are_not_valid_json_fall_back_to_the_defaults(self) -> None:
+        """A typing mistake in Hippo's own thresholds is not an error."""
+        result = self.lint_long_node_with_settings(b'{"node_line_limit": 1')
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn("over the 60-line limit", result.output)
+
 
 class ConfidenceCommandTests(VaultTestCase):
     """The confidence command validates scores and lists nodes needing review."""
