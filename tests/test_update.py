@@ -587,6 +587,9 @@ class UpdateTests(UpdateTestCase):
             Args:
                 target_file: The file to write.
                 content: What to write.
+
+            Raises:
+                OSError: When the file is tool.py, as if it were locked.
             """
             if target_file.name == "tool.py":
                 raise OSError("file is locked")

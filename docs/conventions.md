@@ -88,7 +88,7 @@ Readability comes before brevity: a person should be able to read the code from 
 - **Give each meaningful step its own named variable instead of chaining calls,** so a reader sees the data at each stage. `current_date` in `bin/hippo.py` names `utc_moment`, then `local_moment`.
 - **Use a plain `for` loop instead of a comprehension,** so each item and condition has a line of its own. `excluded_project_names` in `bin/hippo.py` builds its list this way.
 - **Name each variable for exactly what it holds, without abbreviations,** so no one has to look up what it means: `loaded_line_count` in `walk_imports`, not `n`.
-- **Give every function a Google-style docstring,** with `Args:`, `Returns:` and `Raises:` sections where they apply, so a caller needn't read the body. `read_my_setting` has all three. A few older functions lack `Raises:`.
+- **Give every function a Google-style docstring,** with `Args:`, `Returns:` and `Raises:` sections where they apply, so a caller needn't read the body. `read_my_setting` has all three.
 - **Type every signature, and pass `mypy --strict` without `Any` or `# type: ignore`,** so mistakes show before the code runs. For a value of unknown shape, narrow it with `isinstance`, as `as_integer` in `bin/hippo.py` does.
 
 CI: `mypy --strict` runs on `bin/hippo.py`, `bootstrap.py`, `harnesses/` and `scripts/`, and fails on an untyped signature. It doesn't cover `tests/`, and it accepts an explicit `Any` or a `# type: ignore` that hides a real error. Nothing checks the other rules.

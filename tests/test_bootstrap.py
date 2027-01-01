@@ -94,6 +94,10 @@ def make_directory_link(target: Path, link: Path) -> None:
     Args:
         target: The folder the link points at, which need not exist.
         link: Where the link goes.
+
+    Raises:
+        OSError: When the symlink is refused on a system other than Windows,
+            or neither a symlink nor a junction can be made on Windows.
     """
     try:
         os.symlink(target, link, target_is_directory=True)

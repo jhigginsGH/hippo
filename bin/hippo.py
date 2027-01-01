@@ -1599,6 +1599,9 @@ def read_body(arguments: argparse.Namespace) -> str:
 
     Returns:
         The body text, ending in a single newline, or an empty string.
+
+    Raises:
+        HippoError: When the --body-file cannot be read.
     """
     body_text = ""
     if arguments.body:
@@ -3889,6 +3892,9 @@ def command_neighbors(vault: Path, arguments: argparse.Namespace) -> int:
 
     Returns:
         The exit code.
+
+    Raises:
+        HippoError: When no node has the given name.
     """
     today = current_date()
     confidence_config = load_config(vault, "confidence.json", default_confidence_config())
@@ -4261,6 +4267,10 @@ def command_tree(vault: Path, arguments: argparse.Namespace) -> int:
 
     Returns:
         The exit code.
+
+    Raises:
+        HippoError: When the given name matches no node, or a node that is
+            not a hub.
     """
     nodes = load_nodes(vault, KNOWLEDGE_FOLDERS)
     if arguments.hub:
@@ -4501,6 +4511,10 @@ def command_confidence(vault: Path, arguments: argparse.Namespace) -> int:
 
     Returns:
         0 when no guardrail fails, otherwise 1.
+
+    Raises:
+        HippoError: When no node or pending capture has the given name,
+            unless --all is given too.
     """
     confidence_config = load_config(vault, "confidence.json", default_confidence_config())
     models_config = load_config(vault, "models.json", default_models_config())
@@ -5435,6 +5449,9 @@ def command_research_new(vault: Path, arguments: argparse.Namespace) -> int:
 
     Returns:
         The exit code.
+
+    Raises:
+        HippoError: When --topic is blank.
     """
     confidence_config = load_config(vault, "confidence.json", default_confidence_config())
     topic_title = str(arguments.topic).strip()
@@ -5559,6 +5576,11 @@ def command_research_verify(vault: Path, arguments: argparse.Namespace) -> int:
 
     Returns:
         The exit code.
+
+    Raises:
+        HippoError: When a changed outcome has a missing or blank --change, a
+            failed outcome has no --note, or an unchanged or failed outcome
+            has --confidence without --reason.
     """
     today_text = current_date().isoformat()
     confidence_config = load_config(vault, "confidence.json", default_confidence_config())
@@ -6045,6 +6067,9 @@ def command_sync(vault: Path, arguments: argparse.Namespace) -> int:
 
     Returns:
         0 when the vault is in sync, 1 when it could not be synced.
+
+    Raises:
+        HippoError: When the vault is not a git repository or has no remote.
     """
     if not (vault / ".git").exists():
         raise HippoError(f"{vault} is not a git repository")
