@@ -43,7 +43,7 @@ from harnesses.install_support import (
     cli_path,
     command_folder,
     has_entries,
-    import_path,
+    home_relative_path,
     write_text_with_lf,
 )
 from harnesses.installers import all_installers, installer_named
@@ -897,7 +897,7 @@ def target_heading(target: HarnessTarget, home: Path) -> str:
     Returns:
         Text such as `Claude Code in ~/.claude`.
     """
-    folder_location = import_path(target.config_folder, home)
+    folder_location = home_relative_path(target.config_folder, home)
     return f"{target.installer.display_name} in {folder_location}"
 
 

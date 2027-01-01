@@ -47,8 +47,8 @@ def cli_path(vault: Path) -> Path:
     return vault / "bin" / "hippo.py"
 
 
-def import_path(path: Path, home: Path) -> str:
-    """Write a path the way a CLAUDE.md import names it.
+def home_relative_path(path: Path, home: Path) -> str:
+    """Shorten a path under the home directory to start with `~`.
 
     Args:
         path: The file or folder.
@@ -161,20 +161,6 @@ def skills_root(vault: Path) -> Path:
         The path of skills.
     """
     return vault / "skills"
-
-
-def old_skills_root(vault: Path) -> Path:
-    """Locate the skills folder vaults used before skills became harness-neutral.
-
-    Links into it are left over from an older version, and are replaced or removed.
-
-    Args:
-        vault: The vault root.
-
-    Returns:
-        The path of claude/skills.
-    """
-    return vault / "claude" / "skills"
 
 
 def skill_sources(vault: Path) -> List[Path]:
@@ -290,15 +276,9 @@ def is_skill_from_a_vault(link: Path) -> bool:
 
     Returns:
         True when its target sits in a vault's `skills` folder, beside the
-        vault's `bin/hippo.py`, or in the `claude/skills` folder older
-        versions used.
+        vault's `bin/hippo.py`.
     """
-    target = link_target(link)
-    target_parts = target.parts
-    is_in_old_folder = len(target_parts) >= 3 and target_parts[-3:-1] == ("claude", "skills")
-    if is_in_old_folder:
-        return True
-    skills_folder = target.parent
+    skills_folder = link_target(link).parent
     has_vault_cli = (skills_folder.parent / "bin" / "hippo.py").is_file()
     return skills_folder.name == "skills" and has_vault_cli
 
@@ -311,15 +291,12 @@ def is_link_into_vault(link: Path, vault: Path) -> bool:
         vault: The vault root.
 
     Returns:
-        True when the link's target sits directly in this vault's skills
-        folder, or in the claude/skills folder older versions used.
+        True when the link's target sits directly in this vault's skills folder.
     """
     if not is_link(link):
         return False
     target_folder = link_target(link).parent
-    vault_skills = link_target(skills_root(vault))
-    old_vault_skills = link_target(old_skills_root(vault))
-    return target_folder in (vault_skills, old_vault_skills)
+    return target_folder == link_target(skills_root(vault))
 
 
 def is_bootstrap_copy(path: Path) -> bool:

@@ -281,6 +281,14 @@ class TranscriptScanTests(VaultTestCase):
         self.assertNotIn("use tabs", result.output)
         self.assertIn("from now on use spaces", result.output)
 
+    def test_a_line_without_a_working_directory_names_its_transcripts_folder(self) -> None:
+        """The harness's own name for the project stands in for an unrecorded working directory."""
+        entry = self.user_entry("from now on use spaces")
+        del entry["cwd"]
+        self.write_session([entry], project_folder="-home-me-beta")
+        result = self.run_cli("transcript-scan")
+        self.assertIn("  -home-me-beta  (session 01234567", result.output)
+
     def test_mark_stays_out_of_the_synced_vault(self) -> None:
         """The mark belongs to this machine, so it never shows up as a vault change."""
         self.run_cli("transcript-scan", "--mark-scanned", "2026-12-07T10:00:00+00:00")

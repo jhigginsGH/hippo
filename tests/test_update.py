@@ -587,6 +587,9 @@ class UpdateTests(UpdateTestCase):
             Args:
                 target_file: The file to write.
                 content: What to write.
+
+            Raises:
+                OSError: When the file is tool.py, as if it were locked.
             """
             if target_file.name == "tool.py":
                 raise OSError("file is locked")
@@ -859,8 +862,10 @@ class UpdateNoticeTests(UpdateTestCase):
     def test_session_start_gathers_the_notice_with_its_context(self) -> None:
         """Gathered before anything is printed, a session start holds its context lines and its notice."""
         self.find_release("1.1.0")
-        hook_input: hippo.Meta = {"hook_event_name": "SessionStart", "source": "startup", "cwd": str(self.workspace)}
-        session_start = hippo.run_session_start(self.vault, hook_input, ClaudeHarness())
+        raw_input: hippo.Meta = {"hook_event_name": "SessionStart", "source": "startup", "cwd": str(self.workspace)}
+        harness = ClaudeHarness()
+        hook_input = harness.parse_hook_input(raw_input)
+        session_start = hippo.run_session_start(self.vault, raw_input, hook_input, harness)
         self.assertIn("Hippo 1.1.0 is available; run /hippo-update.", session_start.notice)
         first_context_line = session_start.context_lines[0]
         self.assertTrue(first_context_line.startswith("Hippo CLI"), first_context_line)
@@ -868,7 +873,10 @@ class UpdateNoticeTests(UpdateTestCase):
     def test_session_start_run_by_hand_never_looks_for_a_version(self) -> None:
         """Run by hand, session start shows no notice, so it never waits on the network."""
         self.find_release("1.1.0")
-        session_start = hippo.run_session_start(self.vault, {"cwd": str(self.workspace)}, ClaudeHarness())
+        raw_input: hippo.Meta = {"cwd": str(self.workspace)}
+        harness = ClaudeHarness()
+        hook_input = harness.parse_hook_input(raw_input)
+        session_start = hippo.run_session_start(self.vault, raw_input, hook_input, harness)
         self.assertEqual(session_start.notice, "")
         self.assertEqual(self.server.lookup_count(), 0)
 

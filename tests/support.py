@@ -26,6 +26,9 @@ def load_cli_module() -> ModuleType:
 
     Returns:
         The loaded hippo module.
+
+    Raises:
+        ImportError: When bin/hippo.py cannot be loaded.
     """
     module_spec = importlib.util.spec_from_file_location("hippo", CLI_PATH)
     if module_spec is None or module_spec.loader is None:
