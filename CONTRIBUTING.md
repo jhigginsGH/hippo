@@ -37,6 +37,8 @@ git switch -c feat/<short-name> upstream/development
 git push -u origin feat/<short-name>
 ```
 
+Read [the code conventions](docs/conventions.md) before you make a change. They say how the code, tests and docs are written, why, and which rules the checks enforce.
+
 ## Keep your branch up to date
 
 Other pull requests land in `development` while you work. Bring them into your branch before you open a pull request, and whenever `development` moves on, so your change is tested against the current code:
