@@ -167,6 +167,8 @@ class BootstrapTestCase(unittest.TestCase):
         environment_patch = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.config)})
         environment_patch.start()
         self.addCleanup(environment_patch.stop)
+        # Keeps the CLI off the vault the surrounding shell names. Stopping the patch restores it.
+        os.environ.pop("HIPPO_HOME", None)
         self.is_uninstall_done = False
         # Keeps the tests off the real user PATH on Windows.
         read_patch = mock.patch.object(bootstrap, "read_user_path", return_value=None)
@@ -1389,6 +1391,41 @@ class SetupCheckTests(BootstrapTestCase):
                 self.assertFalse(check_line.is_ok)
                 settings_lines.append(check_line.text)
         self.assertEqual(len(settings_lines), 1)
+
+
+class ShellVaultTests(BootstrapTestCase):
+    """A vault named by HIPPO_HOME in the shell running the tests stays out of them."""
+
+    def setUp(self) -> None:
+        """Export HIPPO_HOME as a contributor's shell would, before the usual setup."""
+        shell_patch = mock.patch.dict(os.environ, {"HIPPO_HOME": "/somewhere/else"})
+        shell_patch.start()
+        self.addCleanup(shell_patch.stop)
+        # Cleanups run last to first, so this one sees what the usual setup's cleanups leave.
+        shell_environment = dict(os.environ)
+        self.addCleanup(self.assert_environment_restored, shell_environment)
+        super().setUp()
+
+    def assert_environment_restored(self, shell_environment: dict[str, str]) -> None:
+        """Fail unless the environment is back to what the shell had.
+
+        Args:
+            shell_environment: The environment before the usual setup.
+        """
+        self.assertEqual(dict(os.environ), shell_environment)
+
+    def test_the_cli_does_not_see_the_shells_hippo_home(self) -> None:
+        """The CLI the setup check starts gets no HIPPO_HOME, so it uses the vault it is in."""
+        # `hippo status` exits 0 even for a missing vault, so a stand-in CLI fails when it sees the variable.
+        script_body = "import os, sys\nsys.exit('HIPPO_HOME' in os.environ)\n"
+        (self.vault / "bin" / "hippo.py").write_text(script_body, encoding="utf-8")
+        check_lines = self.check(sys.executable)
+        cli_lines: list[str] = []
+        for check_line in check_lines:
+            if check_line.text.startswith("CLI"):
+                self.assertTrue(check_line.is_ok, check_line.text)
+                cli_lines.append(check_line.text)
+        self.assertEqual(len(cli_lines), 1)
 
 
 class HippoHomeTests(unittest.TestCase):

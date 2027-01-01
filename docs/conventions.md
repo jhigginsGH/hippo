@@ -68,7 +68,7 @@ CI: `scripts/build_file_list.py --names` fails on a file that neither list cover
 **Run the CLI against a throwaway vault, and never touch a real vault or harness setup.** Contributors run the tests on the machine where they use Hippo every day.
 
 - For the CLI, extend `VaultTestCase` in `tests/support.py`. It makes a temporary git vault, points `HIPPO_HOME` and `CLAUDE_CONFIG_DIR` at temporary folders, and fixes the date. Call commands with `run_cli`.
-- For bootstrap, extend `BootstrapTestCase` in `tests/test_bootstrap.py`, and call its `install`, `uninstall` and `check`, which pass a temporary home folder. It does not replace the real home folder, so a test that calls `bootstrap.main` goes in `MainTests`, which does. Anywhere else, it would point your own `hippo` command at the clone. It leaves `HIPPO_HOME` alone too, so clear that in a test that runs the real CLI.
+- For bootstrap, extend `BootstrapTestCase` in `tests/test_bootstrap.py`, and call its `install`, `uninstall` and `check`, which pass a temporary home folder. It does not replace the real home folder, so a test that calls `bootstrap.main` goes in `MainTests`, which does. Anywhere else, it would point your own `hippo` command at the clone.
 - For updates, extend `UpdateTestCase` in `tests/test_update.py`, which answers every download from a `FakeReleaseServer`, so no test goes online.
 
 Put a test of something that stays in this repository, such as `README.md` or a release script, in `scripts/`, since `tests/` ships to users' vaults. `scripts/test_core_files.py` is one.
