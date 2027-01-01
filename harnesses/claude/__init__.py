@@ -5,9 +5,19 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Dict, Iterator, List, Mapping
+from typing import Dict, Iterator, List, Mapping, Sequence
 
-from harnesses.base import Harness, TranscriptEntry, is_safe_inside_single_quotes, is_safe_model
+from harnesses.base import (
+    Harness,
+    HookInput,
+    LoadedFiles,
+    SessionOrigin,
+    TranscriptEntry,
+    is_safe_inside_single_quotes,
+    is_safe_model,
+    join_phrases,
+)
+from harnesses.claude.imports import MAXIMUM_IMPORT_HOPS, walk_imports
 
 # Only this much of the end of a transcript is read to find the session's model.
 TRANSCRIPT_TAIL_BYTES = 1_000_000
@@ -201,6 +211,7 @@ class ClaudeHarness(Harness):
 
     name = "claude"
     display_name = "Claude Code"
+    claims_unnamed_hooks = True
 
     def is_running(self) -> bool:
         """Tell whether this process was started from inside Claude Code.
@@ -226,20 +237,71 @@ class ClaudeHarness(Harness):
         """
         return self.config_folder() / "CLAUDE.md"
 
-    def remember_session(self, hook_input: Mapping[str, object]) -> None:
+    def loaded_files(self, start_path: Path) -> LoadedFiles:
+        """Work out which files Claude Code loads with one file, by following its `@` imports.
+
+        Args:
+            start_path: The file to start from, such as CLAUDE.md.
+
+        Returns:
+            The start file and every file its imports reach.
+        """
+        return walk_imports(start_path)
+
+    def loading_fix(self, core_file_names: Sequence[str]) -> str:
+        """Say which `@` imports to check when sessions load the core index but not every core file.
+
+        Args:
+            core_file_names: The core files that do not load, by name, at least one.
+
+        Returns:
+            The imports the core index needs, and how near CLAUDE.md must import it.
+        """
+        import_texts: List[str] = []
+        for file_name in core_file_names:
+            import_texts.append(f"`@{file_name}`")
+        return (
+            f"Check that hippo/core/index.md imports {join_phrases(import_texts)}, that each exists as UTF-8 text, "
+            f"and that {self.instructions_file().name} imports the core index within "
+            f"{MAXIMUM_IMPORT_HOPS - 1} hops"
+        )
+
+    def parse_hook_input(self, raw_input: Mapping[str, object]) -> HookInput:
+        """Read the fields Claude Code gives its SessionStart hook.
+
+        Args:
+            raw_input: The JSON object the hook received, or an empty one.
+
+        Returns:
+            What the input says. `source` is `startup`, `resume`, `clear` or
+            `compact`, and a missing one counts as a launch.
+        """
+        source = text_field(raw_input, "source")
+        origin: SessionOrigin = "other"
+        if source in ("", "startup"):
+            origin = "launched"
+        elif source == "resume":
+            origin = "resumed"
+        return HookInput(
+            is_session_start=text_field(raw_input, "hook_event_name") == "SessionStart",
+            origin=origin,
+            working_directory=text_field(raw_input, "cwd"),
+        )
+
+    def remember_session(self, raw_input: Mapping[str, object]) -> None:
         """Export the session's model and transcript path for later `hippo` calls.
 
         Each value is exported only when it is safe to write inside single
         quotes, since Claude Code sources the export file as shell.
 
         Args:
-            hook_input: The JSON the SessionStart hook received.
+            raw_input: The JSON the SessionStart hook received.
         """
-        model = text_field(hook_input, "model")
+        model = text_field(raw_input, "model")
         if is_safe_model(model):
             export_for_session("HIPPO_MODEL", model)
         # A write reads the session's model from the transcript.
-        transcript_location = text_field(hook_input, "transcript_path")
+        transcript_location = text_field(raw_input, "transcript_path")
         if is_safe_inside_single_quotes(transcript_location):
             export_for_session("HIPPO_TRANSCRIPT", transcript_location)
 
@@ -330,6 +392,9 @@ class ClaudeHarness(Harness):
     def read_transcript(self, transcript_path: Path) -> Iterator[TranscriptEntry]:
         """Read a session's JSON Lines transcript entry by entry.
 
+        Claude Code names a transcript after its session and keeps it in a
+        folder named for the project, which stand in for what an entry lacks.
+
         Args:
             transcript_path: A session transcript.
 
@@ -352,5 +417,6 @@ class ClaudeHarness(Harness):
                     typed_text=typed_text(parsed_entry),
                     timestamp_text=text_field(parsed_entry, "timestamp"),
                     working_directory=text_field(parsed_entry, "cwd"),
-                    session_id=text_field(parsed_entry, "sessionId"),
+                    session_id=text_field(parsed_entry, "sessionId") or transcript_path.stem,
+                    fallback_project_name=transcript_path.parent.name,
                 )

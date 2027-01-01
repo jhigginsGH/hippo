@@ -16,10 +16,12 @@ from harnesses.install_support import (
     Installer,
     JsonObject,
     has_entries,
+    home_relative_path,
     hook_command,
-    import_path,
     is_link,
     link_skills,
+    link_target,
+    remove_link,
     skill_sources,
     unlink_skills,
     write_if_changed,
@@ -35,6 +37,8 @@ BLOCK_END = "<!-- hippo:end -->"
 STATE_FILE_NAME = "hippo-bootstrap.json"
 # The per-harness script older versions wrote to run the CLI, removed now that every hook runs `hippo`.
 LAUNCHER_NAME = "hippo-run"
+# The vault folder older versions kept skills in, when Hippo supported only Claude Code.
+OLD_SKILLS_FOLDER = ("claude", "skills")
 # The name Claude Code's hooks pass to the CLI as --harness: the adapter's own.
 HARNESS_NAME = ClaudeHarness.name
 # The vault's core nodes, relative to the vault; matches CORE_FOLDER in bin/hippo.py.
@@ -128,7 +132,7 @@ def managed_block(vault: Path, home: Path) -> str:
     Returns:
         The block, from its begin marker to its end marker and a final newline.
     """
-    core_import = import_path(vault / CORE_FOLDER / "index.md", home)
+    core_import = home_relative_path(vault / CORE_FOLDER / "index.md", home)
     block_lines = [
         BLOCK_BEGIN,
         "## Hippo",
@@ -139,6 +143,41 @@ def managed_block(vault: Path, home: Path) -> str:
     ]
     block_lines.append(BLOCK_END)
     return "\n".join(block_lines) + "\n"
+
+
+def clear_outdated_skill_links(vault: Path, skills_folder: Path) -> None:
+    """Make way for links to the vault's skills where a link into an old skills folder has their name.
+
+    The old folder can be this vault's, or belong to a vault that has since moved.
+
+    Args:
+        vault: The vault root.
+        skills_folder: The config folder's skills folder.
+    """
+    for source in skill_sources(vault):
+        link = skills_folder / source.name
+        if not is_link(link) or link_target(link) == link_target(source):
+            continue
+        target_folder = link_target(link).parent
+        if target_folder.parts[-2:] == OLD_SKILLS_FOLDER:
+            remove_link(link)
+
+
+def remove_old_skill_links(vault: Path, skills_folder: Path, report: List[str]) -> None:
+    """Remove the links left into this vault's old skills folder.
+
+    Args:
+        vault: The vault root.
+        skills_folder: The config folder's skills folder.
+        report: Lines describing what was done.
+    """
+    if not skills_folder.is_dir():
+        return
+    old_vault_skills = link_target(vault.joinpath(*OLD_SKILLS_FOLDER))
+    for entry in sorted(skills_folder.iterdir()):
+        if is_link(entry) and link_target(entry).parent == old_vault_skills:
+            remove_link(entry)
+            report.append(f"removed skill symlink {entry.name}")
 
 
 def install_claude_md(vault: Path, config_folder: Path, home: Path, report: List[str]) -> Optional[str]:
@@ -1132,7 +1171,10 @@ class ClaudeInstaller(Installer):
         for entry_name in CREATABLE_ENTRIES:
             if not (config_folder / entry_name).exists():
                 missing_entries.append(entry_name)
-        link_skills(vault, config_folder / "skills", report)
+        skills_folder = config_folder / "skills"
+        clear_outdated_skill_links(vault, skills_folder)
+        remove_old_skill_links(vault, skills_folder, report)
+        link_skills(vault, skills_folder, report)
         taken_over_section = install_claude_md(vault, config_folder, home, report)
         if taken_over_section is not None:
             record.taken_over_section = taken_over_section
@@ -1161,6 +1203,7 @@ class ClaudeInstaller(Installer):
         """
         record = read_record(config_folder)
         skills_folder = config_folder / "skills"
+        remove_old_skill_links(vault, skills_folder, report)
         unlink_skills(vault, skills_folder, report)
         was_skills_folder_created = "skills" in record.created_files
         if was_skills_folder_created and skills_folder.is_dir() and not is_link(skills_folder):
@@ -1195,7 +1238,7 @@ class ClaudeInstaller(Installer):
         for source in sources:
             if (config_folder / "skills" / source.name / "SKILL.md").is_file():
                 linked_count += 1
-        skills_location = import_path(config_folder / "skills", home)
+        skills_location = home_relative_path(config_folder / "skills", home)
         if linked_count == len(sources):
             check_lines.append(CheckLine(f"skills     {linked_count} of {len(sources)} in {skills_location}", True))
         else:

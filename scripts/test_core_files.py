@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import unittest
+from pathlib import Path
 from typing import List
 
 import build_file_list
@@ -18,6 +19,19 @@ INTERVIEW_FILE_PATTERN = re.compile(r"^FILE \d+: hippo/core/([a-z-]+\.md),", re.
 
 class CoreFileUseTests(unittest.TestCase):
     """An interview answer is loaded into every session, or the core rules say when to read it."""
+
+    def claude_loaded_paths(self, index_path: Path) -> List[Path]:
+        """List the files Claude Code loads from the core index, whose `@` imports it follows.
+
+        Args:
+            index_path: The core index.
+
+        Returns:
+            The resolved paths, the index included.
+        """
+        claude_harness = hippo.harness_named("claude")
+        loaded_paths: List[Path] = list(claude_harness.loaded_files(index_path).line_counts)
+        return loaded_paths
 
     def interview_file_names(self) -> List[str]:
         """List the core files the interview prompt fills in.
@@ -41,7 +55,7 @@ class CoreFileUseTests(unittest.TestCase):
         """No interview file depends on a search happening to find it."""
         index_path = CORE_FOLDER_PATH / "index.md"
         index_text = index_path.read_text(encoding="utf-8")
-        loaded_paths = hippo.walk_imports(index_path).loaded_paths
+        loaded_paths = self.claude_loaded_paths(index_path)
         for file_name in self.interview_file_names():
             with self.subTest(file_name):
                 core_path = CORE_FOLDER_PATH / file_name
@@ -53,7 +67,7 @@ class CoreFileUseTests(unittest.TestCase):
         """The loading warning covers exactly the files the index imports."""
         index_path = CORE_FOLDER_PATH / "index.md"
         imported_names: List[str] = []
-        for loaded_path in hippo.walk_imports(index_path).loaded_paths:
+        for loaded_path in self.claude_loaded_paths(index_path):
             if loaded_path != index_path.resolve():
                 imported_names.append(loaded_path.name)
         checked_names: List[str] = []

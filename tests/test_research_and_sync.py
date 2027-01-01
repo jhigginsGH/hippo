@@ -12,6 +12,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Optional
 from unittest import mock
 
+from harnesses.claude.imports import IMPORT_PATTERN
 from tests.support import FIXED_TODAY, REPOSITORY_ROOT, TEST_MODEL, VaultTestCase, hippo
 from tests.test_nodes import CAPTURE_ARGUMENTS, with_argument
 
@@ -1199,7 +1200,7 @@ class ContextTests(VaultTestCase):
     def test_windows_drive_imports_are_recognized(self) -> None:
         """An absolute import with a drive letter, as bootstrap writes on Windows, is read as an import."""
         found_imports = []
-        for match in hippo.IMPORT_PATTERN.finditer("Rules:\n\n@C:/Users/me/hippo/hippo/core/index.md\n"):
+        for match in IMPORT_PATTERN.finditer("Rules:\n\n@C:/Users/me/hippo/hippo/core/index.md\n"):
             found_imports.append(match.group(1))
         self.assertEqual(found_imports, ["C:/Users/me/hippo/hippo/core/index.md"])
 
@@ -1207,7 +1208,7 @@ class ContextTests(VaultTestCase):
         """A Windows short name such as RUNNER~1 does not cut an import short."""
         import_line = "@C:/Users/RUNNER~1/AppData/hippo/core/index.md\n"
         found_imports = []
-        for match in hippo.IMPORT_PATTERN.finditer(import_line):
+        for match in IMPORT_PATTERN.finditer(import_line):
             found_imports.append(match.group(1))
         self.assertEqual(found_imports, ["C:/Users/RUNNER~1/AppData/hippo/core/index.md"])
 

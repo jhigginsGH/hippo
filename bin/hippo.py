@@ -41,7 +41,9 @@ from harnesses import (  # noqa: E402 - importable only once the vault root is o
     TranscriptEntry,
     all_harnesses,
     harness_named,
+    join_phrases,
     running_harness,
+    unnamed_hook_harness,
 )
 
 JsonValue = Union[str, int, float, bool, None, List["JsonValue"], Dict[str, "JsonValue"]]
@@ -3951,102 +3953,6 @@ def command_neighbors(vault: Path, arguments: argparse.Namespace) -> int:
 # lint
 # ---------------------------------------------------------------------------
 
-# An optional drive letter covers the absolute imports bootstrap writes on Windows, and a
-# `~` may sit inside a path as well as start it, as in Windows short names like RUNNER~1.
-IMPORT_PATTERN = re.compile(r"(?:^|\s)@((?:[A-Za-z]:)?[A-Za-z0-9_./\\~-]+\.md)")
-# Claude Code follows `@` imports at most this many hops from the file that starts the chain.
-MAXIMUM_IMPORT_HOPS = 5
-
-
-@dataclass
-class ImportWalk:
-    """The files reached by following `@` imports from one starting file.
-
-    A file is unloaded when it is missing, unreadable or not UTF-8 text.
-    """
-
-    loaded_paths: List[Path]
-    unloaded_paths: List[Path]
-    loaded_line_count: int
-
-
-def import_targets(importing_path: Path, file_text: str) -> List[Path]:
-    """List the files a markdown file imports with `@path` lines, outside code.
-
-    Args:
-        importing_path: The file the text came from; relative imports resolve from its folder.
-        file_text: The file's text.
-
-    Returns:
-        The imported paths, resolved, in the order they appear.
-    """
-    without_fences = FENCED_CODE_PATTERN.sub("", file_text)
-    prose_text = INLINE_CODE_PATTERN.sub("", without_fences)
-    target_paths: List[Path] = []
-    for match in IMPORT_PATTERN.finditer(prose_text):
-        import_text = match.group(1)
-        if import_text.startswith("~"):
-            expanded_path = Path(import_text).expanduser()
-            target_paths.append(expanded_path.resolve())
-        else:
-            joined_path = importing_path.parent / import_text
-            target_paths.append(joined_path.resolve())
-    return target_paths
-
-
-def read_memory_file(file_path: Path) -> Optional[str]:
-    """Read a file the way Claude Code loads a memory file, or report that it cannot.
-
-    Args:
-        file_path: The file to read.
-
-    Returns:
-        The file's text, or None when it is missing, unreadable or not UTF-8.
-    """
-    try:
-        if not file_path.is_file():
-            return None
-        return file_path.read_text(encoding="utf-8")
-    except (OSError, ValueError):
-        return None
-
-
-def walk_imports(start_path: Path) -> ImportWalk:
-    """Follow `@` imports from a file, as Claude Code does when loading memory files.
-
-    Args:
-        start_path: The file to start from, such as CLAUDE.md.
-
-    Returns:
-        The files that load, the ones that do not, and the total line count of
-        the loaded files. Imports more than MAXIMUM_IMPORT_HOPS deep are not followed.
-    """
-    pending_entries: List[Tuple[Path, int]] = [(start_path.resolve(), 0)]
-    loaded_paths: List[Path] = []
-    unloaded_paths: List[Path] = []
-    loaded_line_count = 0
-    # Breadth-first, so each file is first reached by its shortest chain of imports.
-    while pending_entries:
-        current_path, hop_count = pending_entries.pop(0)
-        if current_path in loaded_paths or current_path in unloaded_paths:
-            continue
-        file_text = read_memory_file(current_path)
-        if file_text is None:
-            unloaded_paths.append(current_path)
-            continue
-        loaded_paths.append(current_path)
-        loaded_line_count += len(file_text.splitlines())
-        if hop_count >= MAXIMUM_IMPORT_HOPS:
-            continue
-        for imported_path in import_targets(current_path, file_text):
-            pending_entries.append((imported_path, hop_count + 1))
-    return ImportWalk(
-        loaded_paths=loaded_paths,
-        unloaded_paths=unloaded_paths,
-        loaded_line_count=loaded_line_count,
-    )
-
-
 def core_file_path(vault: Path, file_name: str) -> Path:
     """Build the path of a file in the vault's core folder.
 
@@ -4063,50 +3969,39 @@ def core_file_path(vault: Path, file_name: str) -> Path:
 def core_loaded_lines(vault: Path) -> int:
     """Count the lines of rules loaded into every session through the core index node.
 
+    Each harness loads files by its own rules, and one vault serves them all,
+    so this counts for each supported harness and keeps the largest. Lint then
+    gives the same answer in any harness, in a plain terminal and in CI.
+
     The coding standards load through the core index too, but their own lines
     are left out: the budget keeps the rules short, and the standards only
-    apply when writing code. Any file the standards import still counts.
+    apply when writing code. Any file the standards bring in still counts.
 
     Args:
         vault: The vault root.
 
     Returns:
-        The line count of the core index node plus every file it imports,
+        The line count of the core index node plus every file it brings in,
         apart from the coding standards.
     """
-    core_walk = walk_imports(core_file_path(vault, "index.md"))
-    rule_line_count = core_walk.loaded_line_count
+    core_index_path = core_file_path(vault, "index.md")
     standards_path = core_file_path(vault, "coding-standards.md").resolve()
-    if standards_path in core_walk.loaded_paths:
-        standards_text = read_memory_file(standards_path)
-        if standards_text is not None:
-            rule_line_count -= len(standards_text.splitlines())
-    return rule_line_count
-
-
-def join_phrases(phrases: Sequence[str]) -> str:
-    """Join phrases the way a sentence lists them.
-
-    Args:
-        phrases: The phrases, at least one.
-
-    Returns:
-        The phrases separated by commas, with "and" before the last.
-    """
-    leading_phrases = phrases[:-1]
-    last_phrase = phrases[-1]
-    if not leading_phrases:
-        return last_phrase
-    leading_text = ", ".join(leading_phrases)
-    return f"{leading_text} and {last_phrase}"
+    largest_line_count = 0
+    for harness in all_harnesses():
+        loaded_files = harness.loaded_files(core_index_path)
+        rule_line_count = 0
+        for loaded_path, line_count in loaded_files.line_counts.items():
+            if loaded_path != standards_path:
+                rule_line_count += line_count
+        largest_line_count = max(largest_line_count, rule_line_count)
+    return largest_line_count
 
 
 def import_warning(vault: Path, harness: Harness) -> str:
     """Check that a harness's instructions file really loads the core rules and every core file they import.
 
-    Claude Code skips an `@` import it cannot load without saying so, so a
-    moved vault folder or an old install would silently drop them. The
-    instructions file imports the core index, which imports the rest.
+    A harness may skip a file it cannot load without saying so, so a moved
+    vault folder or an old install would silently drop them.
 
     Args:
         vault: The vault root.
@@ -4118,26 +4013,26 @@ def import_warning(vault: Path, harness: Harness) -> str:
         vault is not named.
     """
     instructions_path = harness.instructions_file()
-    instructions_walk = walk_imports(instructions_path)
+    loaded_files = harness.loaded_files(instructions_path)
     core_index_path = core_file_path(vault, "index.md")
-    is_core_index_unloaded = core_index_path.resolve() not in instructions_walk.loaded_paths
+    is_core_index_unloaded = core_index_path.resolve() not in loaded_files.line_counts
     unloaded_parts: List[str] = []
     if is_core_index_unloaded:
         unloaded_parts.append("core rules")
     relevant_names = [instructions_path.name, "index.md"]
-    unloaded_imports: List[str] = []
+    unloaded_names: List[str] = []
     for file_name, description in IMPORTED_CORE_FILES:
         relevant_names.append(file_name)
         core_file = core_file_path(vault, file_name).resolve()
         # An imported file the vault lacks is among the unloaded paths, so a lost file is reported too.
-        is_expected = core_file.is_file() or core_file in instructions_walk.unloaded_paths
-        if is_expected and core_file not in instructions_walk.loaded_paths:
+        is_expected = core_file.is_file() or core_file in loaded_files.unloaded_paths
+        if is_expected and core_file not in loaded_files.line_counts:
             unloaded_parts.append(description)
-            unloaded_imports.append(f"`@{file_name}`")
+            unloaded_names.append(file_name)
     if not unloaded_parts:
         return ""
     unloaded_texts: List[str] = []
-    for unloaded_path in instructions_walk.unloaded_paths:
+    for unloaded_path in loaded_files.unloaded_paths:
         if unloaded_path.name in relevant_names:
             unloaded_texts.append(unloaded_path.as_posix())
     unloaded_detail = ""
@@ -4145,13 +4040,9 @@ def import_warning(vault: Path, harness: Harness) -> str:
         unloaded_detail = " (cannot load " + ", ".join(unloaded_texts) + ")"
     parts_text = join_phrases(unloaded_parts)
     if is_core_index_unloaded:
-        fix_text = "Run `python3 bootstrap.py` in the vault to repoint the imports, and tell the user."
+        fix_text = "Run `python3 bootstrap.py` in the vault to load them again, and tell the user."
     else:
-        fix_text = (
-            f"Check that hippo/core/index.md imports {join_phrases(unloaded_imports)}, that each exists as UTF-8 text, "
-            f"and that {instructions_path.name} imports the core index within "
-            f"{MAXIMUM_IMPORT_HOPS - 1} hops, and tell the user."
-        )
+        fix_text = f"{harness.loading_fix(unloaded_names)}, and tell the user."
     return f"Hippo {parts_text} are not loading{unloaded_detail}. {fix_text}"
 
 
@@ -5659,7 +5550,7 @@ HOOK_INPUT_TIMEOUT_SECONDS = 5.0
 def read_hook_input() -> Meta:
     """Read the JSON a hook receives on standard input.
 
-    Claude Code writes the hook input and closes the stream at once. When
+    A harness writes the hook input and closes the stream at once. When
     `hippo context` runs by hand from a shell whose input stays open, the read
     would never end, so it is given up on after HOOK_INPUT_TIMEOUT_SECONDS.
 
@@ -5804,7 +5695,7 @@ def cli_command_text(interpreter: str, script_path: PurePath) -> str:
     Returns:
         The interpreter and the script with forward slashes, each in double
         quotes when it contains a space. Windows accepts forward slashes,
-        and the Git Bash shell Claude Code uses there reads a backslash as
+        while Git Bash, which a harness may use there, reads a backslash as
         an escape.
     """
     quoted_parts: List[str] = []
@@ -5817,21 +5708,6 @@ def cli_command_text(interpreter: str, script_path: PurePath) -> str:
     return " ".join(quoted_parts)
 
 
-NOTICE_SOURCES = ("startup", "resume")
-
-
-def is_session_start_hook(hook_input: Meta) -> bool:
-    """Tell whether the SessionStart hook ran this command, rather than a person.
-
-    Args:
-        hook_input: The hook input, empty when the command runs by hand.
-
-    Returns:
-        True when the input names the SessionStart event.
-    """
-    return meta_text(hook_input, "hook_event_name") == "SessionStart"
-
-
 def session_start_notice(vault: Path, hub: Optional[Node], inbox_item_count: int, has_loading_warning: bool) -> str:
     """Write the one line shown to me when a session starts, so I can see Hippo loaded.
 
@@ -5839,7 +5715,7 @@ def session_start_notice(vault: Path, hub: Optional[Node], inbox_item_count: int
         vault: The vault root.
         hub: The project hub of the session's repository, or None.
         inbox_item_count: How many items wait in the inbox, research notices included.
-        has_loading_warning: Whether CLAUDE.md fails to load the core rules or a file they import.
+        has_loading_warning: Whether the harness fails to load the core rules or a file they import.
 
     Returns:
         The notice, on one line.
@@ -5873,41 +5749,40 @@ def print_not_loaded_notice(reason: str, harness: Harness) -> None:
 
 
 @dataclass
-class SessionStart:
+class SessionStartReport:
     """What a session start gathered, before any of it is printed."""
 
-    # The session-start block for Claude, one line each.
+    # The session-start block for the agent, one line each.
     context_lines: List[str]
     # The one line shown to me, or empty when there is nothing to show.
     notice: str
 
 
-def run_session_start(vault: Path, hook_input: Meta, harness: Harness) -> SessionStart:
+def run_session_start(vault: Path, raw_input: Meta, harness: Harness) -> SessionStartReport:
     """Do a session start's work and gather what it will show, printing nothing.
 
     It exports the session's model and transcript, fast-forwards the vault
-    on a fresh launch, and, only when the hook ran it as Claude Code
-    launched or resumed, looks for a new version of Hippo.
+    on a fresh launch, and, only when the hook ran it for a launched or
+    resumed session, looks for a new version of Hippo.
 
     Args:
         vault: The vault root, which exists.
-        hook_input: The hook input, empty when the command runs by hand.
+        raw_input: The JSON the hook received, empty when the command runs by hand.
         harness: The harness whose session is starting.
 
     Returns:
         The context lines and the notice.
     """
-    is_run_by_hook = is_session_start_hook(hook_input)
+    hook_input = harness.parse_hook_input(raw_input)
     settings = load_settings(vault)
-    source = meta_text(hook_input, "source") or "startup"
-    harness.remember_session(hook_input)
-    if source == "startup":
+    harness.remember_session(raw_input)
+    if hook_input.origin == "launched":
         fast_forward_vault(vault, setting_number(settings, "pull_timeout_seconds"))
-    working_directory = Path(meta_text(hook_input, "cwd") or os.getcwd())
+    working_directory = Path(hook_input.working_directory or os.getcwd())
     hub = find_project_hub(vault, working_directory)
     context_lines: List[str] = []
     # A resumed session still has the command and the project hub in its transcript.
-    if source != "resume":
+    if hook_input.origin != "resumed":
         # The `hippo` command bootstrap writes names itself, so the agent runs the command the allow rule permits.
         raw_command = os.environ.get("HIPPO_COMMAND", "")
         command_text = raw_command.strip()
@@ -5932,40 +5807,38 @@ def run_session_start(vault: Path, hook_input: Meta, harness: Harness) -> Sessio
             "Run /hippo-ingest."
         )
     notice = ""
-    if is_run_by_hook and source in NOTICE_SOURCES:
+    if hook_input.is_session_start and hook_input.origin in ("launched", "resumed"):
         has_loading_warning = loading_warning != ""
         notice = session_start_notice(vault, hub, inbox.item_count, has_loading_warning)
         new_version_notice = update_notice(vault)
         if new_version_notice:
             notice += f" {new_version_notice}"
-    return SessionStart(context_lines=context_lines, notice=notice)
+    return SessionStartReport(context_lines=context_lines, notice=notice)
 
 
-def print_context(vault: Path, hook_input: Meta, harness: Harness) -> None:
+def print_context(vault: Path, raw_input: Meta, harness: Harness) -> None:
     """Print the session-start block for the current session.
 
     Run by hand, the block is printed as plain text. Run by the session-start
-    hook, it is printed the way the harness reads hook output: for Claude
-    Code, the block goes to Claude as additionalContext, and when Claude
-    Code was just launched or resumed, a one-line notice is shown to me as
-    systemMessage.
+    hook, it is printed the way the harness reads hook output, with a
+    one-line notice for me when the session was just launched or resumed.
 
     Args:
         vault: The vault root.
-        hook_input: The hook input, empty when the command runs by hand.
+        raw_input: The JSON the hook received, empty when the command runs by hand.
         harness: The harness whose session is starting.
     """
-    is_run_by_hook = is_session_start_hook(hook_input)
+    hook_input = harness.parse_hook_input(raw_input)
     if not vault.is_dir():
-        if is_run_by_hook:
+        if hook_input.is_session_start:
             print_not_loaded_notice(
                 f"vault folder {vault.as_posix()} not found. "
                 "Correct or unset HIPPO_HOME, or re-run bootstrap.py.",
                 harness,
             )
         return
-    session_start = run_session_start(vault, hook_input, harness)
-    if not is_run_by_hook:
+    session_start = run_session_start(vault, raw_input, harness)
+    if not hook_input.is_session_start:
         for context_line in session_start.context_lines:
             print(context_line)
         return
@@ -5974,7 +5847,7 @@ def print_context(vault: Path, hook_input: Meta, harness: Harness) -> None:
 
 
 def hook_harness(arguments: argparse.Namespace) -> Harness:
-    """Find the harness a hook command names with --harness.
+    """Find the harness a hook command names with --harness, or the one that claims hooks naming none.
 
     Args:
         arguments: The parsed command-line arguments of `context` or `precompact`.
@@ -5983,8 +5856,14 @@ def hook_harness(arguments: argparse.Namespace) -> Harness:
         The harness's adapter.
 
     Raises:
-        HippoError: When no supported harness has that name.
+        HippoError: When no supported harness has that name, or none is
+            named and no harness claims such hooks.
     """
+    if arguments.harness is None:
+        default_harness = unnamed_hook_harness()
+        if default_harness is None:
+            raise HippoError("name the harness whose hook runs this with --harness")
+        return default_harness
     harness = harness_named(arguments.harness)
     if harness is None:
         raise HippoError(f"no supported harness is named {arguments.harness!r}")
@@ -6002,12 +5881,13 @@ def command_context(vault: Path, arguments: argparse.Namespace) -> int:
         Always 0: a broken vault must not break session start.
     """
     harness = hook_harness(arguments)
-    hook_input = read_hook_input()
+    raw_input = read_hook_input()
     try:
-        print_context(vault, hook_input, harness)
+        print_context(vault, raw_input, harness)
     except Exception as error:  # noqa: BLE001 - a session must start even when the vault is broken
         # Nothing is printed before the block is complete, so stdout is still empty here.
-        if is_session_start_hook(hook_input):
+        hook_input = harness.parse_hook_input(raw_input)
+        if hook_input.is_session_start:
             print_not_loaded_notice(f"`hippo context` failed with {type(error).__name__}: {error}", harness)
     return 0
 
@@ -6023,7 +5903,7 @@ Write "none" there when everything was captured.
 def command_precompact(vault: Path, arguments: argparse.Namespace) -> int:
     """Print instructions for the compaction summary, never failing the session.
 
-    The PreCompact hook runs this. It writes no file: it asks the summary
+    The pre-compaction hook runs this. It writes no file: it asks the summary
     to keep what the capture rule has not saved yet, so the rule can still
     act on it after compaction.
 
@@ -7254,7 +7134,7 @@ def is_excluded_directory(working_directory: str, excluded_names: List[str]) -> 
     are covered too.
 
     Args:
-        working_directory: The `cwd` a transcript entry records.
+        working_directory: The working directory a transcript entry records.
         excluded_names: Casefolded project folder names that are never scanned.
 
     Returns:
@@ -7283,45 +7163,39 @@ def shorten_to_one_line(message_text: str) -> str:
     return cut_line.rstrip() + " ..."
 
 
-def session_label(transcript_entry: TranscriptEntry, transcript_path: Path) -> str:
+def session_label(transcript_entry: TranscriptEntry) -> str:
     """Name a session briefly, so a candidate line can be traced back to it.
 
     Args:
         transcript_entry: One entry of the session's transcript.
-        transcript_path: The session's transcript file.
 
     Returns:
-        The start of the session ID, or of the file's name when the entry records none.
+        The start of the session ID.
     """
-    session_id = transcript_entry.session_id
-    if session_id == "":
-        session_id = transcript_path.stem
-    return session_id[:SESSION_LABEL_CHARACTERS]
+    return transcript_entry.session_id[:SESSION_LABEL_CHARACTERS]
 
 
-def project_name_of(transcript_entry: TranscriptEntry, transcript_path: Path) -> str:
+def project_name_of(transcript_entry: TranscriptEntry) -> str:
     """Name the project a transcript entry was typed in.
 
     Args:
         transcript_entry: One entry of a session transcript.
-        transcript_path: The session's transcript file.
 
     Returns:
-        The last folder of the entry's working directory, or the name of
-        the folder holding the transcript when the entry records none.
+        The last folder of the entry's working directory, or the harness's
+        name for the project when the entry records none.
     """
     project_names = folder_names(transcript_entry.working_directory)
     if project_names:
         return project_names[-1]
-    return transcript_path.parent.name
+    return transcript_entry.fallback_project_name
 
 
-def judge_entry(transcript_entry: TranscriptEntry, transcript_path: Path, window: TranscriptWindow) -> EntryVerdict:
+def judge_entry(transcript_entry: TranscriptEntry, window: TranscriptWindow) -> EntryVerdict:
     """Decide whether one transcript entry is a candidate line.
 
     Args:
         transcript_entry: One entry of a session transcript.
-        transcript_path: The session's transcript file.
         window: The span of time the scan covers.
 
     Returns:
@@ -7349,8 +7223,8 @@ def judge_entry(transcript_entry: TranscriptEntry, transcript_path: Path, window
     candidate = TranscriptCandidate(
         said_at=said_at,
         said_on=local_moment.date().isoformat(),
-        project_name=project_name_of(transcript_entry, transcript_path),
-        session_label=session_label(transcript_entry, transcript_path),
+        project_name=project_name_of(transcript_entry),
+        session_label=session_label(transcript_entry),
         shown_text=shorten_to_one_line(message_text),
     )
     return EntryVerdict(candidate=candidate, is_withheld=False)
@@ -7382,7 +7256,7 @@ def scan_transcript(
     for transcript_entry in harness.read_transcript(transcript_path):
         if is_excluded_directory(transcript_entry.working_directory, excluded_names):
             return
-        verdict = judge_entry(transcript_entry, transcript_path, window)
+        verdict = judge_entry(transcript_entry, window)
         if verdict.is_withheld:
             session_withheld_count += 1
         if verdict.candidate is not None:
@@ -7591,8 +7465,7 @@ def build_parser() -> argparse.ArgumentParser:
     context_parser = subparsers.add_parser("context", help="print the session-start block (used by the hook)")
     precompact_parser = subparsers.add_parser("precompact", help="print instructions for the compaction summary (used by the hook)")
     for hook_parser in (context_parser, precompact_parser):
-        # Hooks written before --harness existed were all Claude Code's.
-        hook_parser.add_argument("--harness", choices=harness_names, default="claude", help="the harness whose hook runs this")
+        hook_parser.add_argument("--harness", choices=harness_names, help="the harness whose hook runs this")
     subparsers.add_parser("sync", help="pull with a rebase, then push")
     update_parser = subparsers.add_parser("update", help="install the newest version of Hippo in this vault, replacing any edited file it changes except .gitignore, which it merges")
     update_parser.add_argument("--check", action="store_true", help="show the newest version's notes without installing it")

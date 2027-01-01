@@ -8,7 +8,13 @@ from __future__ import annotations
 
 from typing import List, Optional, Type
 
-from harnesses.base import Harness, TranscriptEntry, is_safe_inside_single_quotes, is_safe_model
+from harnesses.base import (
+    Harness,
+    TranscriptEntry,
+    is_safe_inside_single_quotes,
+    is_safe_model,
+    join_phrases,
+)
 from harnesses.claude import ClaudeHarness
 
 __all__ = [
@@ -19,7 +25,9 @@ __all__ = [
     "harness_named",
     "is_safe_inside_single_quotes",
     "is_safe_model",
+    "join_phrases",
     "running_harness",
+    "unnamed_hook_harness",
 ]
 
 HARNESS_CLASSES: List[Type[Harness]] = [ClaudeHarness]
@@ -48,6 +56,18 @@ def harness_named(name: str) -> Optional[Harness]:
     """
     for harness in all_harnesses():
         if harness.name == name:
+            return harness
+    return None
+
+
+def unnamed_hook_harness() -> Optional[Harness]:
+    """Find the harness whose older hooks run without --harness.
+
+    Returns:
+        The adapter that claims them, or None when none does.
+    """
+    for harness in all_harnesses():
+        if harness.claims_unnamed_hooks:
             return harness
     return None
 

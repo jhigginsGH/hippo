@@ -47,15 +47,13 @@ CI: the tests run on all three systems, on Python 3.9 and 3.13, with no packages
 
 A harness is the agent program a session runs in, such as Claude Code.
 
-**Put anything specific to one harness in its adapter, never in the CLI,** so each harness can be added or changed without affecting the others. The CLI asks the adapter instead: `resolve_model` calls `session_model()` without knowing where each harness records its model. `harnesses/base.py` defines what an adapter provides, `harnesses/claude/` is the one to copy, and `harnesses/__init__.py` and `harnesses/installers.py` say how to list a new one.
+**Put anything specific to one harness in its own folder, `harnesses/<name>/`, never in the CLI, `bootstrap.py` or the code harnesses share,** so each harness can be added or changed without affecting the others. The CLI asks the adapter instead: `resolve_model` calls `session_model()` without knowing where each harness records its model. `harnesses/base.py` defines what an adapter provides, `harnesses/claude/` is the one to copy, and `harnesses/__init__.py` and `harnesses/installers.py` say how to list a new one.
 
-`bin/hippo.py` still breaks this rule in a few places, so a harness that differs from Claude Code there needs a change to the CLI too. Don't copy them:
+That covers defaults too. Hooks written before `--harness` existed name no harness, so the adapter they belong to says so with `claims_unnamed_hooks`.
 
-- `walk_imports` follows `@` imports by Claude Code's rules.
-- The session-start code reads the names Claude Code gives its hook input, such as `hook_event_name` in `is_session_start_hook`.
-- `--harness` defaults to `claude`, for hooks written before the flag existed.
+A command that reads the vault for every harness, such as `hippo lint`, asks each adapter instead of the one it runs in, so its answer is the same in a session, in a plain terminal and in CI. `core_loaded_lines` does this for the line budget.
 
-CI: the tests check that every installer has a matching adapter. Nothing catches harness code in the CLI.
+CI: the tests check that every installer has a matching adapter. Nothing catches one harness's code outside its folder.
 
 ## New files
 
@@ -87,7 +85,7 @@ Readability comes before brevity: a person should be able to read the code from 
 
 - **Give each meaningful step its own named variable instead of chaining calls,** so a reader sees the data at each stage. `current_date` in `bin/hippo.py` names `utc_moment`, then `local_moment`.
 - **Use a plain `for` loop instead of a comprehension,** so each item and condition has a line of its own. `excluded_project_names` in `bin/hippo.py` builds its list this way.
-- **Name each variable for exactly what it holds, without abbreviations,** so no one has to look up what it means: `loaded_line_count` in `walk_imports`, not `n`.
+- **Name each variable for exactly what it holds, without abbreviations,** so no one has to look up what it means: `largest_line_count` in `core_loaded_lines`, not `n`.
 - **Give every function a Google-style docstring,** with `Args:`, `Returns:` and `Raises:` sections where they apply, so a caller needn't read the body. `read_my_setting` has all three.
 - **Type every signature, and pass `mypy --strict` without `Any` or `# type: ignore`,** so mistakes show before the code runs. For a value of unknown shape, narrow it with `isinstance`, as `as_integer` in `bin/hippo.py` does.
 

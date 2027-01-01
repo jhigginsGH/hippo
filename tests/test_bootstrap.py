@@ -395,6 +395,17 @@ class SkillLinkTests(BootstrapTestCase):
         self.assertEqual((skills_folder / "hippo").resolve(), (self.vault / "skills" / "hippo").resolve())
         self.assertFalse(install_support.is_link(skills_folder / "hippo-retired"))
 
+    def test_uninstall_removes_links_into_this_vaults_old_skills_folder_only(self) -> None:
+        """A link left in this vault's claude/skills goes; one into another vault's stays."""
+        self.install()
+        skills_folder = self.config / "skills"
+        make_directory_link(self.vault / "claude" / "skills" / "hippo-retired", skills_folder / "hippo-retired")
+        make_directory_link(self.home / "other-vault" / "claude" / "skills" / "hippo-other", skills_folder / "hippo-other")
+        report = self.uninstall()
+        self.assertFalse(install_support.is_link(skills_folder / "hippo-retired"))
+        self.assertTrue(report_mentions(report, "removed skill symlink", "hippo-retired"))
+        self.assertTrue(install_support.is_link(skills_folder / "hippo-other"))
+
 
 class ClaudeMdTests(BootstrapTestCase):
     """The core rules are imported from CLAUDE.md inside a managed block."""
